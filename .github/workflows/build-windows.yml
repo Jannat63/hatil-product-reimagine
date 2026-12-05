@@ -26,8 +26,11 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      - name: Build installer and portable app
-        run: npm run dist
+      - name: Build app
+        run: npm run build 2>&1 | Tee-Object -FilePath build.log
+
+      - name: Package installer and portable app
+        run: npx electron-builder --win nsis portable 2>&1 | Tee-Object -FilePath package.log
 
       - name: Upload Windows app
         uses: actions/upload-artifact@v6
@@ -36,3 +39,17 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30
+
+      # The raw job log is hard to reach from outside GitHub, so on failure the
+      # last lines of the failing step are shown as a visible error annotation.
+      - name: Report build errors
+        if: failure()
+        run: |
+          foreach ($f in 'build.log', 'package.log') {
+            if (Test-Path $f) {
+              $text = (Get-Content $f -Tail 45) -join "`n"
+              $text = $text -replace '\x1b\[[0-9;]*[A-Za-z]', ''
+              $text = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+              Write-Host "::error title=$f (last lines)::$text"
+            }
+          }
