@@ -30,7 +30,7 @@ jobs:
         run: npm run build 2>&1 | Tee-Object -FilePath build.log
 
       - name: Package installer and portable app
-        run: npx electron-builder --win nsis portable 2>&1 | Tee-Object -FilePath package.log
+        run: npx electron-builder --win nsis portable --publish never 2>&1 | Tee-Object -FilePath package.log
 
       - name: Upload Windows app
         uses: actions/upload-artifact@v6
