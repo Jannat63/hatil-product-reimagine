@@ -271,3 +271,35 @@ export interface AppInfo {
   node: string
   dataDir: string
 }
+
+// ───────────────────────── Fabric library ─────────────────────────
+
+export interface Fabric {
+  id: string
+  code: string
+  addedAt: number
+  width: number
+  height: number
+  // Average color of the swatch (sRGB), used later to check that results match the fabric.
+  avg: [number, number, number] | null
+}
+
+export interface LibraryImportResult {
+  path: string
+  code: string
+  status: 'added' | 'replaced' | 'skipped' | 'failed'
+  message: string
+}
+
+export interface LibraryImportProgress {
+  done: number
+  total: number
+  current: string
+}
+
+export interface LibraryState {
+  dir: string
+  fabrics: Fabric[]
+  recent: string[]
+  writable: boolean
+}
