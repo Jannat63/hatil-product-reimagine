@@ -18,7 +18,12 @@ import type {
   LocalBackend,
   LibraryImportProgress,
   LibraryImportResult,
-  LibraryState
+  LibraryState,
+  FileInfo,
+  JobRequest,
+  JobPreview,
+  JobView,
+  JobListItem
 } from './types.ts'
 import type { RuntimeBackendDef } from './catalog.ts'
 
@@ -57,6 +62,12 @@ export interface Channels {
   'library:remove': { req: { id: string }; res: void }
   'library:rename': { req: { id: string; code: string }; res: void }
   'library:touch': { req: { ids: string[] }; res: void }
+  'files:inspect': { req: { paths: string[] }; res: FileInfo[] }
+  'jobs:preview': { req: JobRequest; res: JobPreview }
+  'jobs:create': { req: JobRequest; res: JobView }
+  'jobs:get': { req: { id: string }; res: JobView }
+  'jobs:list': { req: void; res: JobListItem[] }
+  'jobs:delete': { req: { id: string }; res: void }
   'shell:openPath': { req: { path: string }; res: string }
   'storage:info': { req: void; res: { modelsDir: string; modelsBytes: number; freeBytes: number | null } }
 }
@@ -67,6 +78,7 @@ export interface Events {
   'settings:changed': Settings
   'library:progress': LibraryImportProgress
   'library:changed': undefined
+  'jobs:updated': JobView
 }
 
 export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string }

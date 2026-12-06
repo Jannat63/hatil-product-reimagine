@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { providerInfo } from '../../shared/providers.ts'
 import { AppProvider, useApp } from './lib/state.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
+import WorkspacePage from './pages/workspace/WorkspacePage.tsx'
 import Placeholder from './pages/Placeholder.tsx'
 import SettingsPage from './pages/settings/SettingsPage.tsx'
 
@@ -25,7 +26,7 @@ function EngineBadge(): React.JSX.Element {
 }
 
 function Shell(): React.JSX.Element {
-  const [page, setPage] = useState<Page>('settings')
+  const [page, setPage] = useState<Page>('workspace')
   return (
     <div className="shell">
       <aside className="rail">
@@ -48,10 +49,11 @@ function Shell(): React.JSX.Element {
           <EngineBadge />
         </header>
         <div className="content">
-          {page === 'workspace' && <Placeholder title="Workspace" phase={3} text="Set up a job with product photos and fabrics, then generate and review the images here." />}
-          {page === 'library' && <LibraryPage />}
-          {page === 'history' && <Placeholder title="History" phase={6} text="Reopen past batches, export images, and see usage." />}
-          {page === 'settings' && <SettingsPage />}
+          {/* Every page stays mounted so a half-filled job is not lost when you look at Settings. */}
+          <div hidden={page !== 'workspace'}><WorkspacePage /></div>
+          <div hidden={page !== 'library'}><LibraryPage /></div>
+          <div hidden={page !== 'history'}><Placeholder title="History" phase={6} text="Reopen past batches, export images, and see usage." /></div>
+          <div hidden={page !== 'settings'}><SettingsPage /></div>
         </div>
       </main>
     </div>

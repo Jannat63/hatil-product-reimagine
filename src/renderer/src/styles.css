@@ -155,3 +155,47 @@ table.files td small { display: block; color: var(--muted); font-size: 12px; }
 .lightbox { position: fixed; inset: 0; background: rgba(20, 18, 16, 0.7); display: grid; place-items: center; z-index: 20; }
 .lightbox-body { background: #fff; border-radius: 14px; padding: 14px; max-width: min(92vw, 1100px); max-height: 92vh; display: grid; gap: 10px; overflow: auto; }
 .lightbox-body img { max-width: 100%; max-height: 78vh; object-fit: contain; justify-self: center; }
+
+/* Workspace */
+.page.wide { max-width: 1280px; }
+.workspace-grid { display: grid; grid-template-columns: minmax(440px, 500px) 1fr; gap: 18px; align-items: start; }
+.counter { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.photo-list { display: grid; gap: 8px; }
+.photo-row { display: grid; grid-template-columns: 44px 1fr auto; grid-template-areas: 'img meta rm' 'sel sel sel'; gap: 6px 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fcfbf9; }
+.photo-row img { grid-area: img; width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #eee; }
+.photo-row select { grid-area: sel; width: 100%; padding: 5px 8px; }
+.photo-row .badge { grid-area: sel; justify-self: end; margin-right: 34px; pointer-events: none; }
+.photo-row > .btn { grid-area: rm; }
+.photo-row .photo-meta { grid-area: meta; }
+.photo-meta { min-width: 0; display: grid; }
+.photo-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.photo-meta small { color: var(--muted); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: 3px 12px 3px 3px; font: inherit; cursor: pointer; }
+.chip img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.chip:hover { border-color: var(--bad); }
+.picker { width: min(94vw, 980px); }
+.swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; max-height: 52vh; overflow: auto; padding: 2px; }
+.swatch { position: relative; border: 2px solid transparent; border-radius: 12px; padding: 0; background: #fff; overflow: hidden; cursor: pointer; text-align: left; font: inherit; }
+.swatch img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.swatch.on { border-color: #1d1b19; }
+.swatch.dim { opacity: 0.45; }
+.swatch .tick { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; background: #1d1b19; color: #fff; display: grid; place-items: center; font-size: 13px; }
+.swatch-name { display: block; padding: 5px 8px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary { width: min(94vw, 620px); }
+.result-list.tight { margin: 0; }
+.angle-tiles { display: flex; gap: 12px; justify-content: center; margin-bottom: 14px; }
+.angle-tile { width: 120px; height: 100px; border: 1px dashed #cfc8bc; border-radius: 10px; display: grid; place-items: center; align-content: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.angle-tile .code { font-weight: 700; color: var(--ink); }
+.batch { display: grid; gap: 16px; }
+.fabric-row h3 { margin-bottom: 8px; }
+.result-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.result-tile { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; display: grid; }
+.result-tile img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; display: block; }
+.result-ph { aspect-ratio: 1; display: grid; place-items: center; align-content: center; gap: 6px; color: var(--muted); background: #faf8f4; padding: 10px; text-align: center; }
+.result-ph small { color: var(--bad); font-size: 12px; }
+.result-tile[data-status='generating'] .result-ph { background: linear-gradient(90deg, #faf8f4, #f0ece4, #faf8f4); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.result-cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.result-cap strong { display: block; font-size: 13px; }
+.result-cap small { display: block; color: var(--muted); font-size: 12px; }

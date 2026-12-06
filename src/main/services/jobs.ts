@@ -1,0 +1,291 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import type {
+  Angle, FidelityResult, JobFabricInput, JobListItem, JobPreview, JobRequest, JobView, PreviewTask, Settings, TaskStatus, TaskView
+} from '../../shared/types.ts'
+import { ANGLES } from '../../shared/types.ts'
+import { MAX_DETAIL_PHOTOS, MAX_FABRICS, MAX_PHOTOS, fileSafe, pickBase, uniqueLabels } from '../../shared/jobs.ts'
+import { type Db, tx } from '../db/db.ts'
+import { describeEngine, type EngineInfo, type EngineProbe } from './engines.ts'
+import { inspectFile } from './inspect.ts'
+import { averageColor, toJpeg } from './images.ts'
+import type { Library } from './library.ts'
+
+export interface JobDeps {
+  db: Db
+  jobsDir: string
+  getOutputDir(): string
+  getSettings(): Settings
+  library: Library
+  probe(): EngineProbe
+}
+
+interface ResolvedFabric {
+  input: JobFabricInput
+  label: string
+  path: string // a picture to read (library image or the chosen file)
+  libraryId: string | null
+  avg: [number, number, number] | null
+}
+
+export const newId = (): string => randomBytes(8).toString('hex')
+
+function rows<T>(stmt: ReturnType<Db['prepare']>, ...params: (string | number | null)[]): T[] {
+  return stmt.all(...params) as unknown as T[]
+}
+
+export class JobService {
+  private readonly d: JobDeps
+
+  constructor(deps: JobDeps) {
+    this.d = deps
+  }
+
+  // ───────── checking a request before anything is saved ─────────
+
+  private async resolveFabrics(req: JobRequest): Promise<{ fabrics: ResolvedFabric[]; errors: string[] }> {
+    const errors: string[] = []
+    const out: ResolvedFabric[] = []
+    for (const input of req.fabrics) {
+      if (input.kind === 'library') {
+        const f = await this.d.library.find(input.id)
+        if (!f) {
+          errors.push('A fabric you chose is no longer in the library. Choose it again.')
+          continue
+        }
+        out.push({ input, label: f.code, path: await this.d.library.filePath(f.id, 'image'), libraryId: f.id, avg: f.avg })
+      } else {
+        const label = fileSafe(basename(input.path, extname(input.path)), 'fabric')
+        out.push({ input, label, path: input.path, libraryId: null, avg: null })
+      }
+    }
+    const labels = uniqueLabels(out.map((f) => f.label))
+    out.forEach((f, i) => (f.label = labels[i]))
+    return { fabrics: out, errors }
+  }
+
+  async preview(req: JobRequest): Promise<JobPreview> {
+    const errors: string[] = []
+    const warnings: string[] = []
+    const sku = req.sku.trim()
+    if (!sku) errors.push('Enter the product name or SKU.')
+    if (sku.length > 80) errors.push('The product name or SKU is longer than 80 characters.')
+    if (req.photos.length === 0) errors.push('Choose at least one product photo.')
+    if (req.photos.length > MAX_PHOTOS) errors.push(`Choose up to ${MAX_PHOTOS} product photos.`)
+    if (req.fabrics.length === 0) errors.push('Choose at least one fabric.')
+    if (req.fabrics.length > MAX_FABRICS) errors.push(`Choose up to ${MAX_FABRICS} fabrics in one batch.`)
+    if (req.detailPhotos.length > MAX_DETAIL_PHOTOS) errors.push(`Choose up to ${MAX_DETAIL_PHOTOS} detail photos.`)
+    if (req.notes.length > 1000) errors.push('The notes are longer than 1000 characters.')
+
+    const engine = await describeEngine(req.engine, this.d.probe())
+    errors.push(...engine.problems)
+
+    const photoInfos = await Promise.all(req.photos.map((p) => inspectFile(p.path)))
+    photoInfos.forEach((i) => i.error && errors.push(`${i.name}: ${i.error}`))
+    const detailInfos = await Promise.all(req.detailPhotos.map((p) => inspectFile(p)))
+    detailInfos.forEach((i) => i.error && errors.push(`${i.name}: ${i.error}`))
+    photoInfos.forEach((i) => {
+      if (!i.error && Math.min(i.width, i.height) < 700) warnings.push(`${i.name} is small (${i.width} × ${i.height}). Results look better from larger photos.`)
+    })
+
+    const { fabrics, errors: fabricErrors } = await this.resolveFabrics(req)
+    errors.push(...fabricErrors)
+    for (const f of fabrics.filter((x) => x.input.kind === 'file')) {
+      const info = await inspectFile(f.path)
+      if (info.error) errors.push(`${f.label}: ${info.error}`)
+    }
+
+    const tagged = req.photos.map((p) => ({ angle: p.angle }))
+    const angles = ANGLES.map((a) => {
+      const pick = pickBase(a.code, tagged)
+      return { angle: a.code, photoName: pick ? basename(req.photos[pick.index].path) : null, draft: pick ? pick.draft : true }
+    })
+    if (req.photos.length > 0) {
+      const seen = new Set<Angle>()
+      for (const p of req.photos) {
+        if (p.angle && seen.has(p.angle)) warnings.push(`More than one photo is tagged ${p.angle}. Only the first one is used for that angle.`)
+        if (p.angle) seen.add(p.angle)
+      }
+      const drafts = angles.filter((a) => a.draft)
+      if (drafts.length === 3) warnings.push('No photo is tagged with an angle, so all images will be reconstructed drafts. Tag the photos with their angle for the best match.')
+      else if (drafts.length > 0) warnings.push(`${drafts.map((d) => d.angle).join(' and ')} will be reconstructed drafts because no photo is tagged with that angle. Check them against the real product before using them.`)
+      const room = Math.max(0, engine.maxReferenceImages - 2)
+      const extras = req.detailPhotos.length + req.photos.filter((p) => !p.angle).length
+      if (extras > room) warnings.push(`This engine can look at ${engine.maxReferenceImages} pictures per image. Only the first ${room} extra picture${room === 1 ? '' : 's'} (detail and supporting photos) will be used.`)
+    }
+
+    const tasks: PreviewTask[] = []
+    for (const f of fabrics) {
+      for (const a of angles) tasks.push({ angle: a.angle, fabricLabel: f.label, draft: a.draft, basePhotoName: a.photoName ?? '' })
+    }
+    const imageCount = req.fabrics.length * 3
+    const s = this.d.getSettings()
+    let estimatedCostUsd: number | null = null
+    let costNote = ''
+    if (engine.free) {
+      estimatedCostUsd = 0
+      costNote = 'Free: the local engine runs on this computer.'
+    } else if (s.cloud.costPerImageUsd !== null) {
+      estimatedCostUsd = Math.round(imageCount * s.cloud.costPerImageUsd * 1000) / 1000
+      costNote = `About $${estimatedCostUsd.toFixed(2)} (your cost per image × ${imageCount}). Actual cost may differ; retries are extra.`
+    } else {
+      costNote = 'No cost estimate: set a cost per image in Settings to see one. Cloud images are billed by the provider; retries are extra.'
+    }
+
+    return {
+      ok: errors.length === 0,
+      errors: [...new Set(errors)],
+      warnings,
+      sku,
+      engineLabel: engine.label,
+      imageCount,
+      fabricLabels: fabrics.map((f) => f.label),
+      angles,
+      tasks,
+      estimatedCostUsd,
+      costNote
+    }
+  }
+
+  // ───────── creating a job ─────────
+
+  async create(req: JobRequest): Promise<JobView> {
+    const preview = await this.preview(req)
+    if (!preview.ok) throw new Error(preview.errors.join(' '))
+    const settings = this.d.getSettings()
+    const engine: EngineInfo = await describeEngine(req.engine, this.d.probe())
+    const { fabrics } = await this.resolveFabrics(req)
+
+    const id = newId()
+    const dir = join(this.d.jobsDir, id, 'inputs')
+    await mkdir(dir, { recursive: true })
+    try {
+      const photos: { id: string; role: 'main' | 'detail'; angle: Angle | null; file: string; name: string; ord: number }[] = []
+      for (const [i, p] of req.photos.entries()) {
+        const out = await toJpeg(p.path, 2048, 92)
+        const file = join(dir, `photo-${i + 1}.jpg`)
+        await writeFile(file, out.data)
+        photos.push({ id: newId(), role: 'main', angle: p.angle, file, name: basename(p.path), ord: i })
+      }
+      for (const [i, path] of req.detailPhotos.entries()) {
+        const out = await toJpeg(path, 2048, 92)
+        const file = join(dir, `detail-${i + 1}.jpg`)
+        await writeFile(file, out.data)
+        photos.push({ id: newId(), role: 'detail', angle: null, file, name: basename(path), ord: i })
+      }
+      const savedFabrics: { id: string; label: string; file: string; libraryId: string | null; avg: [number, number, number] | null; ord: number }[] = []
+      for (const [i, f] of fabrics.entries()) {
+        const out = await toJpeg(f.path, 2600, 93)
+        const file = join(dir, `fabric-${i + 1}.jpg`)
+        await writeFile(file, out.data)
+        savedFabrics.push({ id: newId(), label: f.label, file, libraryId: f.libraryId, avg: f.avg ?? (await averageColor(out.data)), ord: i })
+      }
+
+      const mains = photos.filter((p) => p.role === 'main')
+      const model = engine.kind === 'cloud' ? engine.model : ''
+      const now = Date.now()
+      tx(this.d.db, () => {
+        this.d.db
+          .prepare('INSERT INTO jobs (id, sku, notes, texture, engine, engine_label, model, size, quality, input_fidelity, output_dir, estimated_cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id, req.sku.trim(), req.notes.trim(), req.texture, req.engine, engine.label, model, settings.cloud.size, settings.cloud.quality, settings.cloud.inputFidelity, join(this.d.getOutputDir(), fileSafe(req.sku.trim(), 'product')), preview.estimatedCostUsd, now)
+        const addPhoto = this.d.db.prepare('INSERT INTO job_photos (id, job_id, role, angle, file, original_name, ord) VALUES (?,?,?,?,?,?,?)')
+        for (const p of photos) addPhoto.run(p.id, id, p.role, p.angle, p.file, p.name, p.ord)
+        const addFabric = this.d.db.prepare('INSERT INTO job_fabrics (id, job_id, label, file, library_id, avg_r, avg_g, avg_b, ord) VALUES (?,?,?,?,?,?,?,?,?)')
+        for (const f of savedFabrics) addFabric.run(f.id, id, f.label, f.file, f.libraryId, f.avg?.[0] ?? null, f.avg?.[1] ?? null, f.avg?.[2] ?? null, f.ord)
+        const addTask = this.d.db.prepare("INSERT INTO tasks (id, job_id, fabric_id, angle, version, kind, status, draft, base_photo_id, created_at) VALUES (?,?,?,?,1,'initial','queued',?,?,?)")
+        for (const f of savedFabrics) {
+          for (const a of ANGLES) {
+            const pick = pickBase(a.code, mains.map((m) => ({ angle: m.angle })))
+            if (!pick) continue
+            addTask.run(newId(), id, f.id, a.code, pick.draft ? 1 : 0, mains[pick.index].id, now)
+          }
+        }
+      })
+    } catch (error) {
+      await rm(join(this.d.jobsDir, id), { recursive: true, force: true })
+      throw error
+    }
+    const libraryIds = fabrics.map((f) => f.libraryId).filter((x): x is string => Boolean(x))
+    if (libraryIds.length) await this.d.library.touch(libraryIds).catch(() => undefined)
+    return this.get(id)
+  }
+
+  // ───────── reading ─────────
+
+  get(id: string): JobView {
+    const job = this.d.db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Record<string, unknown> | undefined
+    if (!job) throw new Error('Unknown job.')
+    const photos = rows<{ id: string; original_name: string; angle: Angle | null; role: 'main' | 'detail' }>(this.d.db.prepare("SELECT id, original_name, angle, role FROM job_photos WHERE job_id = ? ORDER BY CASE role WHEN 'main' THEN 0 ELSE 1 END, ord"), id)
+    const fabrics = rows<{ id: string; label: string; library_id: string | null; avg_r: number | null; avg_g: number | null; avg_b: number | null }>(this.d.db.prepare('SELECT * FROM job_fabrics WHERE job_id = ? ORDER BY ord'), id)
+    const tasks = rows<Record<string, unknown>>(
+      this.d.db.prepare('SELECT t.*, f.label AS fabric_label, f.ord AS fabric_ord FROM tasks t JOIN job_fabrics f ON f.id = t.fabric_id WHERE t.job_id = ? ORDER BY f.ord, t.angle, t.version'),
+      id
+    )
+    const views: TaskView[] = tasks.map((t) => ({
+      id: t.id as string,
+      fabricId: t.fabric_id as string,
+      fabricLabel: t.fabric_label as string,
+      angle: t.angle as Angle,
+      version: t.version as number,
+      kind: t.kind as TaskView['kind'],
+      note: t.note as string,
+      status: t.status as TaskStatus,
+      draft: Boolean(t.draft),
+      hasOutput: Boolean(t.output_file),
+      error: (t.error as string | null) ?? null,
+      costUsd: (t.cost_usd as number | null) ?? null,
+      fidelity: t.fidelity_json ? (JSON.parse(t.fidelity_json as string) as FidelityResult) : null,
+      createdAt: t.created_at as number,
+      finishedAt: (t.finished_at as number | null) ?? null
+    }))
+    return {
+      id,
+      sku: job['sku'] as string,
+      notes: job['notes'] as string,
+      texture: job['texture'] as JobView['texture'],
+      engine: job['engine'] as JobView['engine'],
+      engineLabel: job['engine_label'] as string,
+      model: job['model'] as string,
+      createdAt: job['created_at'] as number,
+      finished: !views.some((t) => t.status === 'queued' || t.status === 'generating'),
+      photos: photos.map((p) => ({ id: p.id, name: p.original_name, angle: p.angle, role: p.role })),
+      fabrics: fabrics.map((f) => ({ id: f.id, label: f.label, libraryId: f.library_id, avg: f.avg_r === null || f.avg_g === null || f.avg_b === null ? null : [f.avg_r, f.avg_g, f.avg_b] })),
+      tasks: views,
+      estimatedCostUsd: (job['estimated_cost_usd'] as number | null) ?? null,
+      totalCostUsd: views.reduce((n, t) => n + (t.costUsd ?? 0), 0),
+      outputDir: (job['output_dir'] as string | null) ?? null
+    }
+  }
+
+  list(): JobListItem[] {
+    const jobs = rows<{ id: string; sku: string; created_at: number; engine_label: string }>(this.d.db.prepare('SELECT id, sku, created_at, engine_label FROM jobs ORDER BY created_at DESC'))
+    return jobs.map((j) => {
+      const t = this.d.db
+        .prepare("SELECT COUNT(DISTINCT fabric_id) AS fabrics, COUNT(DISTINCT fabric_id || angle) AS images, SUM(CASE WHEN status='ready' THEN 1 ELSE 0 END) AS ready, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status IN ('queued','generating') THEN 1 ELSE 0 END) AS open, COALESCE(SUM(cost_usd),0) AS cost FROM tasks WHERE job_id = ?")
+        .get(j.id) as { fabrics: number; images: number; ready: number; failed: number; open: number; cost: number }
+      return { id: j.id, sku: j.sku, createdAt: j.created_at, fabricCount: t.fabrics, imageCount: t.images, readyCount: t.ready, failedCount: t.failed, finished: t.open === 0, engineLabel: j.engine_label, totalCostUsd: t.cost }
+    })
+  }
+
+  async remove(id: string): Promise<void> {
+    this.d.db.prepare('DELETE FROM jobs WHERE id = ?').run(id)
+    await rm(join(this.d.jobsDir, id), { recursive: true, force: true })
+  }
+
+  // Files of a job that the interface may display, resolved on our side from ids.
+  photoFile(jobId: string, photoId: string): string | null {
+    const r = this.d.db.prepare('SELECT file FROM job_photos WHERE id = ? AND job_id = ?').get(photoId, jobId) as { file: string } | undefined
+    return r?.file ?? null
+  }
+
+  fabricFile(jobId: string, fabricId: string): string | null {
+    const r = this.d.db.prepare('SELECT file FROM job_fabrics WHERE id = ? AND job_id = ?').get(fabricId, jobId) as { file: string } | undefined
+    return r?.file ?? null
+  }
+
+  taskOutputFile(jobId: string, taskId: string): string | null {
+    const r = this.d.db.prepare('SELECT output_file FROM tasks WHERE id = ? AND job_id = ?').get(taskId, jobId) as { output_file: string | null } | undefined
+    return r?.output_file ?? null
+  }
+}

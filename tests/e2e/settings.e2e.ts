@@ -89,6 +89,7 @@ async function main(): Promise<void> {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 
   try {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByText('Which engine makes the images?').waitFor()
     await shot('01-engine')
 

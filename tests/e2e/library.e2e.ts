@@ -11,7 +11,7 @@ async function main(): Promise<void> {
     await mkdir(src)
     const colors: Record<string, string> = { 'HF-217': '#c8402a', 'HF-218': '#2a5fc8', 'HF-300': '#20a050', 'Velvet Grey': '#7a7a80', 'Linen 5': '#d8c9a8' }
     for (const [code, color] of Object.entries(colors)) await makeImage(join(src, `${code}.jpg`), { color, width: 600, height: 600 })
-    await page.getByRole('button', { name: 'Fabric library' }).click()
+    await page.getByRole('button', { name: 'Fabric library', exact: true }).click()
     await page.getByText('No fabrics yet').waitFor()
     await rig.shot('lib-01-empty')
 

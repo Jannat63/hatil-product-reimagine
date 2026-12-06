@@ -12,6 +12,8 @@ import { ModelService } from './services/models.ts'
 import { RuntimeService } from './services/runtime.ts'
 import { LocalEngine } from './engine/localEngine.ts'
 import { Library } from './services/library.ts'
+import { JobService } from './services/jobs.ts'
+import { openDb } from './db/db.ts'
 import { freeDiskGb } from './services/hardware.ts'
 import { registerIpc, type Services } from './ipc.ts'
 
@@ -66,7 +68,23 @@ async function buildServices(): Promise<Services> {
   } })
   runtime = new RuntimeService({ github: new GithubReleases({ baseUrl: isE2E ? process.env['HATIL_GITHUB_API_URL'] : undefined }), downloads, runtimeDir: paths.runtimeDir })
   const library = new Library(() => settings.get().storage.libraryDir ?? paths.defaultLibraryDir, paths.recentFabricsFile)
-  return { paths, settings, vault, downloads, models, runtime, engine: new LocalEngine(), library, modelsDir }
+  const db = openDb(paths.dbFile)
+  const outputDir = (): string => settings.get().storage.outputDir ?? join(app.getPath('documents'), 'HATIL Product Reimagine')
+  const jobs = new JobService({
+    db,
+    jobsDir: paths.jobsDir,
+    getOutputDir: outputDir,
+    getSettings: () => settings.get(),
+    library,
+    probe: () => ({
+      settings: settings.get(),
+      hasKey: async (name) => (await vault.statuses())[name].saved,
+      runtimeInstalled: async () => (await runtime.status()).installed,
+      variantInstalled: async (packId, variantId) => (await models.states()).some((st) => st.packId === packId && st.variantId === variantId && st.state === 'installed'),
+      anyVariantInstalled: async (packId) => (await models.states()).find((st) => st.packId === packId && st.state === 'installed')?.variantId ?? null
+    })
+  })
+  return { paths, settings, vault, downloads, models, runtime, engine: new LocalEngine(), library, jobs, modelsDir }
 }
 
 function createWindow(): void {
@@ -132,6 +150,15 @@ async function runSmokeTest(): Promise<void> {
     const { MODEL_PACKS } = await import('../shared/catalog.ts')
     return `${MODEL_PACKS.length} model packs`
   })
+  await step('database', () => {
+    const rowsAfter = (services?.jobs.list() ?? []).length
+    return `ok (${rowsAfter} jobs)`
+  })
+  await step('images', async () => {
+    const sharp = (await import('sharp')).default
+    const out = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } }).jpeg().toBuffer()
+    return `ok (${out.length} bytes)`
+  })
   await step('keyProtection', () => `available=${safeStorage.isEncryptionAvailable()}`)
   result['ok'] = !failed
   if (out) writeFileSync(out, JSON.stringify(result, null, 2))
@@ -167,6 +194,10 @@ if (!app.requestSingleInstanceLock()) {
         let file: string | null = null
         if (url.hostname === 'fabric' && parts.length === 2 && (parts[1] === 'thumb' || parts[1] === 'image')) {
           file = await svc.library.filePath(parts[0], parts[1])
+        }
+        if (url.hostname === 'job' && parts.length === 3) {
+          const [jobId, kind, itemId] = parts
+          file = kind === 'photo' ? svc.jobs.photoFile(jobId, itemId) : kind === 'fabric' ? svc.jobs.fabricFile(jobId, itemId) : kind === 'task' ? svc.jobs.taskOutputFile(jobId, itemId) : null
         }
         if (!file) return new Response('Not found', { status: 404 })
         return await net.fetch(pathToFileURL(file).toString())

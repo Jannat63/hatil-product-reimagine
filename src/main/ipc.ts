@@ -17,6 +17,8 @@ import { LocalEngine, getFreePort } from './engine/localEngine.ts'
 import { detectHardware, freeDiskGb } from './services/hardware.ts'
 import { createCloudProvider } from './providers/index.ts'
 import type { Library } from './services/library.ts'
+import type { JobService } from './services/jobs.ts'
+import { inspectFile } from './services/inspect.ts'
 import { OpenAICompatible } from './providers/openai.ts'
 
 export interface Services {
@@ -28,6 +30,7 @@ export interface Services {
   runtime: RuntimeService
   engine: LocalEngine
   library: Library
+  jobs: JobService
   modelsDir(): string
 }
 
@@ -226,6 +229,21 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     send('library:changed', undefined)
   })
   handle('library:touch', ({ ids }) => s.library.touch(ids))
+
+  handle('files:inspect', async ({ paths }) => {
+    if (!Array.isArray(paths) || paths.length > 50 || paths.some((p) => typeof p !== 'string')) throw new Error('Invalid file list.')
+    return Promise.all(paths.map((p) => inspectFile(p)))
+  })
+
+  handle('jobs:preview', (req) => s.jobs.preview(req))
+  handle('jobs:create', async (req) => {
+    const job = await s.jobs.create(req)
+    send('library:changed', undefined)
+    return job
+  })
+  handle('jobs:get', ({ id }) => s.jobs.get(id))
+  handle('jobs:list', () => s.jobs.list())
+  handle('jobs:delete', ({ id }) => s.jobs.remove(id))
 
   handle('shell:openPath', async ({ path }) => {
     const target = resolve(path)
