@@ -1,0 +1,273 @@
+// Types shared by the main process, the preload script and the interface.
+// Keep this file free of Electron, Node and React imports.
+
+// ───────────────────────── Settings ─────────────────────────
+
+export type EngineKind = 'cloud' | 'local'
+export type Texture = 'soft' | 'natural' | 'detailed'
+export type LocalBackend = 'auto' | 'cuda' | 'vulkan' | 'rocm' | 'cpu'
+
+export type CloudProvider = 'openai' | 'gemini' | 'bfl' | 'custom'
+
+export interface CloudSettings {
+  provider: CloudProvider
+  openai: { model: string }
+  gemini: { model: string }
+  bfl: { model: string }
+  // Any server that speaks the OpenAI image API (a gateway, or an engine you run yourself).
+  custom: { baseUrl: string; model: string }
+  quality: 'auto' | 'low' | 'medium' | 'high'
+  size: 'auto' | '1024x1024' | '1536x1024' | '1024x1536'
+  // OpenAI "input_fidelity": keep source-photo detail. "auto" decides from the model name.
+  inputFidelity: 'auto' | 'high' | 'low' | 'off'
+  // Optional override for the cost estimate, in USD per image.
+  costPerImageUsd: number | null
+}
+
+export interface LocalSettings {
+  backend: LocalBackend
+  // 'pack' runs a downloaded model pack, 'custom' runs your own files, 'external' connects to a server you started.
+  source: 'pack' | 'custom' | 'external'
+  packId: string | null
+  variantId: string | null
+  runtimeTag: string // a release tag, or "latest"
+  offloadToCpu: boolean
+  flashAttention: boolean
+  steps: number | null // null = model default
+  extraArgs: string
+  externalUrl: string
+  custom: {
+    diffusionModel: string
+    llm: string
+    llmVision: string
+    vae: string
+  }
+}
+
+export interface Settings {
+  version: 1
+  engine: EngineKind
+  cloud: CloudSettings
+  local: LocalSettings
+  storage: {
+    modelsDir: string | null // null = default inside the app data folder
+    outputDir: string | null
+    libraryDir: string | null
+  }
+  generation: {
+    concurrency: number
+    texture: Texture
+  }
+}
+
+export type SecretName = 'openai' | 'gemini' | 'bfl' | 'custom' | 'huggingface'
+
+export interface KeyStatus {
+  saved: boolean
+  last4: string | null
+  // False when the operating system cannot protect keys (they are then refused, never saved in plain text).
+  canProtect: boolean
+}
+
+export type KeyStatuses = Record<SecretName, KeyStatus>
+
+export interface KeyDetection {
+  // The provider this key most likely belongs to, or null when it cannot be told.
+  provider: CloudProvider | 'huggingface' | null
+  confidence: 'high' | 'low' | 'none'
+  message: string
+}
+
+export interface CloudTestResult {
+  ok: boolean
+  // 'invalid' = the key was rejected; 'limited' = the key works but cannot list models.
+  status: 'ok' | 'invalid' | 'limited' | 'unreachable' | 'error'
+  message: string
+  models: string[]
+}
+
+// ───────────────────────── Hardware ─────────────────────────
+
+export interface GpuInfo {
+  name: string
+  vendor: 'nvidia' | 'amd' | 'intel' | 'other'
+  vramGb: number | null // null when it cannot be read reliably
+  driver: string | null
+}
+
+export interface HardwareInfo {
+  os: string
+  cpu: string
+  cpuThreads: number
+  ramGb: number
+  gpus: GpuInfo[]
+  freeDiskGb: number | null
+}
+
+export type Suitability = 'recommended' | 'works' | 'slow' | 'not-recommended'
+
+export interface Recommendation {
+  backend: Exclude<LocalBackend, 'auto'>
+  variantId: string
+  suitability: Suitability
+  reasons: string[]
+}
+
+// ───────────────────────── Catalog ─────────────────────────
+
+export type ComponentSlot = 'diffusion_model' | 'llm' | 'llm_vision' | 'vae'
+
+export interface FileSource {
+  repo: string // Hugging Face repo id, e.g. "unsloth/Qwen3-4B-GGUF"
+  revision?: string // default "main"
+  // Regular expression (source text, case-insensitive) matched against file paths in the repo.
+  pattern: string
+}
+
+export interface ComponentSpec {
+  slot: ComponentSlot
+  label: string
+  note: string
+  // Tried in order; the first source with a matching file is used.
+  sources: FileSource[]
+}
+
+export interface ModelVariant {
+  id: string
+  name: string
+  summary: string
+  quality: 'good' | 'better' | 'best'
+  // Planning guidance only. These are not measurements; verify on your PCs.
+  guidanceVramGb: number
+  guidanceRamGb: number
+  components: ComponentSpec[]
+}
+
+export interface ModelPack {
+  id: string
+  name: string
+  vendor: string
+  family: string
+  summary: string
+  description: string
+  license: { name: string; commercialUse: 'yes' | 'check'; note: string }
+  experimental: boolean
+  referenceImages: number // how many reference images the model can use
+  defaults: { steps: number; cfgScale: number; sampler: string; scheduler: string | null }
+  links: { label: string; url: string }[]
+  variants: ModelVariant[]
+}
+
+// ───────────────────────── Downloads ─────────────────────────
+
+export type DownloadState =
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'verifying'
+  | 'extracting'
+  | 'completed'
+  | 'failed'
+  | 'canceled'
+
+export type DownloadKind = 'model-file' | 'runtime'
+
+export interface DownloadItem {
+  id: string
+  kind: DownloadKind
+  groupId: string // e.g. "model:flux2-klein-4b:balanced" or "runtime:cuda"
+  label: string
+  fileName: string
+  url: string
+  destPath: string
+  sha256: string | null
+  totalBytes: number | null
+  receivedBytes: number
+  speedBps: number
+  etaSec: number | null
+  state: DownloadState
+  error: string | null
+  attempt: number
+  updatedAt: number
+}
+
+export interface ResolvedComponent {
+  slot: ComponentSlot
+  label: string
+  note: string
+  ok: boolean
+  error: string | null
+  repo: string | null
+  revision: string | null
+  path: string | null
+  fileName: string | null
+  sizeBytes: number | null
+  sha256: string | null
+  url: string | null
+  localPath: string | null
+  installed: boolean
+  gated: boolean
+}
+
+export interface ResolvedVariant {
+  packId: string
+  variantId: string
+  components: ResolvedComponent[]
+  totalBytes: number
+  missingBytes: number
+  allResolved: boolean
+  installed: boolean
+  needsToken: boolean
+  checkedAt: number
+}
+
+export interface VariantInstallState {
+  packId: string
+  variantId: string
+  state: 'not-installed' | 'partial' | 'installed'
+}
+
+// ───────────────────────── Engine runtime ─────────────────────────
+
+export interface RuntimeAsset {
+  tag: string
+  publishedAt: string | null
+  backend: Exclude<LocalBackend, 'auto'>
+  assetName: string
+  sizeBytes: number
+  sha256: string | null
+  url: string
+  // Extra files some backends need (for example the CUDA runtime DLLs).
+  extras: { assetName: string; sizeBytes: number; sha256: string | null; url: string }[]
+}
+
+export interface RuntimeStatus {
+  installed: boolean
+  tag: string | null
+  backend: Exclude<LocalBackend, 'auto'> | null
+  exePath: string | null
+  dir: string | null
+}
+
+// ───────────────────────── Local engine process ─────────────────────────
+
+export type EngineState = 'stopped' | 'starting' | 'running' | 'stopping' | 'error'
+
+export interface EngineStatus {
+  state: EngineState
+  baseUrl: string | null
+  message: string
+  pid: number | null
+  startedAt: number | null
+}
+
+export interface AppInfo {
+  name: string
+  version: string
+  platform: string
+  arch: string
+  electron: string
+  chrome: string
+  node: string
+  dataDir: string
+}

@@ -1,22 +1,68 @@
-// Shared between the main process, the preload script and the interface.
+// The complete list of calls between the interface and the backend.
 // Keep this file free of Electron or Node imports.
+import type {
+  AppInfo,
+  CloudTestResult,
+  DownloadItem,
+  EngineStatus,
+  HardwareInfo,
+  KeyStatuses,
+  ModelPack,
+  Recommendation,
+  ResolvedVariant,
+  RuntimeAsset,
+  RuntimeStatus,
+  SecretName,
+  Settings,
+  VariantInstallState,
+  LocalBackend
+} from './types.ts'
+import type { RuntimeBackendDef } from './catalog.ts'
 
-export const IPC = {
-  appInfo: 'app:info'
-} as const
+export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] }
 
-export interface AppInfo {
-  name: string
-  version: string
-  platform: string
-  arch: string
-  electron: string
-  chrome: string
-  node: string
-  dataDir: string
+export interface Channels {
+  'app:info': { req: void; res: AppInfo }
+  'settings:get': { req: void; res: Settings }
+  'settings:update': { req: DeepPartial<Settings>; res: Settings }
+  'keys:status': { req: void; res: KeyStatuses }
+  'keys:save': { req: { name: SecretName; value: string }; res: KeyStatuses }
+  'keys:remove': { req: { name: SecretName }; res: KeyStatuses }
+  'cloud:test': { req: void; res: CloudTestResult }
+  'hardware:get': { req: void; res: { hardware: HardwareInfo; recommendation: Recommendation } }
+  'catalog:get': { req: void; res: { packs: ModelPack[]; backends: RuntimeBackendDef[]; pinnedTag: string } }
+  'models:states': { req: void; res: VariantInstallState[] }
+  'models:resolve': { req: { packId: string; variantId: string }; res: ResolvedVariant }
+  'models:download': { req: { packId: string; variantId: string }; res: void }
+  'models:delete': { req: { packId: string; variantId: string }; res: void }
+  'runtime:status': { req: void; res: RuntimeStatus }
+  'runtime:resolve': { req: { tag: string; backend: Exclude<LocalBackend, 'auto'> }; res: RuntimeAsset }
+  'runtime:install': { req: { tag: string; backend: Exclude<LocalBackend, 'auto'> }; res: void }
+  'runtime:remove': { req: void; res: void }
+  'downloads:list': { req: void; res: DownloadItem[] }
+  'downloads:item': { req: { id: string; action: 'pause' | 'resume' | 'cancel' | 'retry' | 'remove' }; res: void }
+  'downloads:group': { req: { groupId: string; action: 'pause' | 'resume' | 'cancel' }; res: void }
+  'engine:status': { req: void; res: EngineStatus }
+  'engine:start': { req: void; res: EngineStatus }
+  'engine:stop': { req: void; res: EngineStatus }
+  'engine:logs': { req: void; res: string[] }
+  'dialog:pickFolder': { req: { title?: string; defaultPath?: string }; res: string | null }
+  'dialog:pickFile': { req: { title?: string; extensions?: string[] }; res: string | null }
+  'shell:openPath': { req: { path: string }; res: string }
+  'storage:info': { req: void; res: { modelsDir: string; modelsBytes: number; freeBytes: number | null } }
 }
+
+export interface Events {
+  'downloads:update': DownloadItem[]
+  'engine:status': EngineStatus
+  'settings:changed': Settings
+}
+
+export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string }
 
 // The only functions the interface is allowed to call.
 export interface Api {
-  getAppInfo(): Promise<AppInfo>
+  invoke<K extends keyof Channels>(channel: K, payload: Channels[K]['req']): Promise<Channels[K]['res']>
+  on<E extends keyof Events>(event: E, callback: (payload: Events[E]) => void): () => void
+  pathForFile(file: File): string
 }

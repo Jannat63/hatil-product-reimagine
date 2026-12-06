@@ -1,23 +1,66 @@
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, safeStorage, session, shell } from 'electron'
 import { join } from 'node:path'
-import { IPC, type AppInfo } from '../shared/ipc'
+import { writeFileSync } from 'node:fs'
+import { makePaths } from './services/paths.ts'
+import { SettingsStore } from './services/settings.ts'
+import { SecretVault, type SecretBackend } from './services/secrets.ts'
+import { DownloadManager } from './downloads/manager.ts'
+import { HuggingFaceClient } from './downloads/huggingface.ts'
+import { GithubReleases } from './downloads/github.ts'
+import { ModelService } from './services/models.ts'
+import { RuntimeService } from './services/runtime.ts'
+import { LocalEngine } from './engine/localEngine.ts'
+import { freeDiskGb } from './services/hardware.ts'
+import { registerIpc, type Services } from './ipc.ts'
 
 const APP_ID = 'com.hatil.productreimagine'
 const isDev = !app.isPackaged
+const isE2E = process.env['HATIL_E2E'] === '1'
+
+if (process.env['HATIL_USER_DATA']) app.setPath('userData', process.env['HATIL_USER_DATA'])
 
 let mainWindow: BrowserWindow | null = null
+let services: Services | null = null
 
-function getAppInfo(): AppInfo {
-  return {
-    name: app.getName(),
-    version: app.getVersion(),
-    platform: process.platform,
-    arch: process.arch,
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    node: process.versions.node,
-    dataDir: app.getPath('userData')
+// Real keys use the operating system's protection. Tests use memory only and never write a key to disk.
+function secretBackend(): SecretBackend {
+  if (isE2E) {
+    return { isAvailable: () => true, encrypt: (p) => Buffer.from(p).toString('base64'), decrypt: (e) => Buffer.from(e, 'base64').toString() }
   }
+  return {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (p) => safeStorage.encryptString(p).toString('base64'),
+    decrypt: (e) => safeStorage.decryptString(Buffer.from(e, 'base64'))
+  }
+}
+
+async function buildServices(): Promise<Services> {
+  const paths = makePaths(app.getPath('userData'))
+  const settings = await SettingsStore.load(paths.settingsFile)
+  const vault = new SecretVault(paths.secretsFile, secretBackend())
+  const modelsDir = (): string => settings.get().storage.modelsDir ?? paths.defaultModelsDir
+  // Test builds may point the downloaders at local stand-in servers. Normal builds never do.
+  const hf = new HuggingFaceClient({ baseUrl: isE2E ? process.env['HATIL_HF_BASE_URL'] : undefined, tokenProvider: () => vault.get('huggingface') })
+  let runtime: RuntimeService | null = null
+  const downloads = new DownloadManager({
+    stateFile: paths.downloadsFile,
+    concurrency: 1,
+    // The Hugging Face token is only ever sent to Hugging Face.
+    headersFor: async (item): Promise<Record<string, string>> => {
+      const host = new URL(item.url).hostname
+      if (host !== 'huggingface.co' && !host.endsWith('.huggingface.co')) return {}
+      const token = await vault.get('huggingface')
+      return token ? { Authorization: `Bearer ${token}` } : {}
+    },
+    afterDownload: (item, patch) => (runtime ? runtime.extractItem(item, patch) : Promise.resolve())
+  })
+  await downloads.init()
+  const models = new ModelService({ hf, downloads, getModelsDir: modelsDir, freeBytes: async (dir) => {
+    const gb = await freeDiskGb(dir)
+    return gb === null ? null : gb * 1024 ** 3
+  } })
+  runtime = new RuntimeService({ github: new GithubReleases({ baseUrl: isE2E ? process.env['HATIL_GITHUB_API_URL'] : undefined }), downloads, runtimeDir: paths.runtimeDir })
+  return { paths, settings, vault, downloads, models, runtime, engine: new LocalEngine(), modelsDir }
 }
 
 function createWindow(): void {
@@ -60,6 +103,35 @@ function createWindow(): void {
   }
 }
 
+// `--smoke-test --smoke-out=<file>` checks that the packaged app can start its services, then exits.
+async function runSmokeTest(): Promise<void> {
+  const out = process.argv.find((a) => a.startsWith('--smoke-out='))?.slice('--smoke-out='.length)
+  const result: Record<string, unknown> = { version: app.getVersion(), platform: process.platform, checks: {} as Record<string, string> }
+  const checks = result['checks'] as Record<string, string>
+  let failed = false
+  const step = async (name: string, fn: () => Promise<string> | string): Promise<void> => {
+    try {
+      checks[name] = await fn()
+    } catch (error) {
+      failed = true
+      checks[name] = `FAILED: ${error instanceof Error ? error.message : String(error)}`
+    }
+  }
+  await step('services', async () => {
+    services = await buildServices()
+    return 'ok'
+  })
+  await step('settings', () => (services ? `engine=${services.settings.get().engine}` : 'no services'))
+  await step('catalog', async () => {
+    const { MODEL_PACKS } = await import('../shared/catalog.ts')
+    return `${MODEL_PACKS.length} model packs`
+  })
+  await step('keyProtection', () => `available=${safeStorage.isEncryptionAvailable()}`)
+  result['ok'] = !failed
+  if (out) writeFileSync(out, JSON.stringify(result, null, 2))
+  app.exit(failed ? 1 : 0)
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -69,19 +141,32 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus()
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     app.setAppUserModelId(APP_ID)
+    if (process.argv.includes('--smoke-test')) {
+      await runSmokeTest()
+      return
+    }
     if (!isDev) Menu.setApplicationMenu(null)
 
     // The app never needs camera, microphone, location or similar permissions.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
-    ipcMain.handle(IPC.appInfo, () => getAppInfo())
-
+    services = await buildServices()
+    registerIpc(services, () => mainWindow)
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  })
+
+  let quitting = false
+  app.on('before-quit', (event) => {
+    if (quitting || !services) return
+    event.preventDefault()
+    quitting = true
+    const s = services
+    void Promise.allSettled([s.engine.stop(), s.downloads.shutdown()]).finally(() => app.exit(0))
   })
 
   app.on('window-all-closed', () => {

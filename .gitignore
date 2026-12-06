@@ -5,3 +5,6 @@ release/
 *.log
 .env
 .DS_Store
+smoke.json
+build.log
+package.log
