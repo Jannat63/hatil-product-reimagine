@@ -1,4 +1,5 @@
-import { app, BrowserWindow, Menu, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, net, protocol, safeStorage, session, shell } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { makePaths } from './services/paths.ts'
@@ -10,6 +11,7 @@ import { GithubReleases } from './downloads/github.ts'
 import { ModelService } from './services/models.ts'
 import { RuntimeService } from './services/runtime.ts'
 import { LocalEngine } from './engine/localEngine.ts'
+import { Library } from './services/library.ts'
 import { freeDiskGb } from './services/hardware.ts'
 import { registerIpc, type Services } from './ipc.ts'
 
@@ -18,6 +20,9 @@ const isDev = !app.isPackaged
 const isE2E = process.env['HATIL_E2E'] === '1'
 
 if (process.env['HATIL_USER_DATA']) app.setPath('userData', process.env['HATIL_USER_DATA'])
+
+// "hatil://" lets the interface show the app's own pictures without any access to the file system.
+protocol.registerSchemesAsPrivileged([{ scheme: 'hatil', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 let mainWindow: BrowserWindow | null = null
 let services: Services | null = null
@@ -60,7 +65,8 @@ async function buildServices(): Promise<Services> {
     return gb === null ? null : gb * 1024 ** 3
   } })
   runtime = new RuntimeService({ github: new GithubReleases({ baseUrl: isE2E ? process.env['HATIL_GITHUB_API_URL'] : undefined }), downloads, runtimeDir: paths.runtimeDir })
-  return { paths, settings, vault, downloads, models, runtime, engine: new LocalEngine(), modelsDir }
+  const library = new Library(() => settings.get().storage.libraryDir ?? paths.defaultLibraryDir, paths.recentFabricsFile)
+  return { paths, settings, vault, downloads, models, runtime, engine: new LocalEngine(), library, modelsDir }
 }
 
 function createWindow(): void {
@@ -153,6 +159,21 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
     services = await buildServices()
+    const svc = services
+    protocol.handle('hatil', async (request) => {
+      try {
+        const url = new URL(request.url)
+        const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+        let file: string | null = null
+        if (url.hostname === 'fabric' && parts.length === 2 && (parts[1] === 'thumb' || parts[1] === 'image')) {
+          file = await svc.library.filePath(parts[0], parts[1])
+        }
+        if (!file) return new Response('Not found', { status: 404 })
+        return await net.fetch(pathToFileURL(file).toString())
+      } catch {
+        return new Response('Not found', { status: 404 })
+      }
+    })
     registerIpc(services, () => mainWindow)
     createWindow()
     app.on('activate', () => {

@@ -16,6 +16,7 @@ import type { RuntimeService } from './services/runtime.ts'
 import { LocalEngine, getFreePort } from './engine/localEngine.ts'
 import { detectHardware, freeDiskGb } from './services/hardware.ts'
 import { createCloudProvider } from './providers/index.ts'
+import type { Library } from './services/library.ts'
 import { OpenAICompatible } from './providers/openai.ts'
 
 export interface Services {
@@ -26,6 +27,7 @@ export interface Services {
   models: ModelService
   runtime: RuntimeService
   engine: LocalEngine
+  library: Library
   modelsDir(): string
 }
 
@@ -131,7 +133,7 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   const secretFor = (p: CloudProvider): SecretName => p
   const allowedRoots = (): string[] => {
     const st = s.settings.get().storage
-    return [s.paths.base, s.modelsDir(), st.outputDir, st.libraryDir].filter((p): p is string => Boolean(p)).map((p) => resolve(p))
+    return [s.paths.base, s.modelsDir(), st.outputDir, st.libraryDir, s.library.dir()].filter((p): p is string => Boolean(p)).map((p) => resolve(p))
   }
 
   handle('app:info', () => appInfo())
@@ -198,6 +200,33 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     })
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
+  handle('dialog:pickFiles', async ({ title, extensions }) => {
+    const win = getWindow()
+    const r = await dialog.showOpenDialog(win ?? undefined!, {
+      title,
+      properties: ['openFile', 'multiSelections'],
+      filters: extensions ? [{ name: 'Pictures', extensions }] : undefined
+    })
+    return r.canceled ? [] : r.filePaths
+  })
+
+  handle('library:list', () => s.library.list())
+  handle('library:import', async ({ paths, replace }) => {
+    if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string')) throw new Error('Invalid file list.')
+    const results = await s.library.import(paths, { replace, onProgress: (p) => send('library:progress', p) })
+    send('library:changed', undefined)
+    return results
+  })
+  handle('library:remove', async ({ id }) => {
+    await s.library.remove(id)
+    send('library:changed', undefined)
+  })
+  handle('library:rename', async ({ id, code }) => {
+    await s.library.rename(id, code)
+    send('library:changed', undefined)
+  })
+  handle('library:touch', ({ ids }) => s.library.touch(ids))
+
   handle('shell:openPath', async ({ path }) => {
     const target = resolve(path)
     const ok = allowedRoots().some((root) => target === root || target.startsWith(root + sep))

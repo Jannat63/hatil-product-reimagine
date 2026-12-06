@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { providerInfo } from '../../shared/providers.ts'
 import { AppProvider, useApp } from './lib/state.tsx'
+import LibraryPage from './pages/LibraryPage.tsx'
 import Placeholder from './pages/Placeholder.tsx'
 import SettingsPage from './pages/settings/SettingsPage.tsx'
 
@@ -48,7 +49,7 @@ function Shell(): React.JSX.Element {
         </header>
         <div className="content">
           {page === 'workspace' && <Placeholder title="Workspace" phase={3} text="Set up a job with product photos and fabrics, then generate and review the images here." />}
-          {page === 'library' && <Placeholder title="Fabric library" phase={2} text="Import fabric swatches once, search them by code, and reuse them in any job." />}
+          {page === 'library' && <LibraryPage />}
           {page === 'history' && <Placeholder title="History" phase={6} text="Reopen past batches, export images, and see usage." />}
           {page === 'settings' && <SettingsPage />}
         </div>

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "e2e": "node --no-warnings tests/e2e/settings.e2e.ts",
+    "e2e": "node --no-warnings tests/e2e/settings.e2e.ts && node --no-warnings tests/e2e/library.e2e.ts",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "node --test --no-warnings \"tests/**/*.test.ts\"",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
@@ -34,6 +34,7 @@
   },
   "dependencies": {
     "extract-zip": "2.0.1",
+    "sharp": "0.35.6",
     "yazl": "3.3.1"
   }
 }

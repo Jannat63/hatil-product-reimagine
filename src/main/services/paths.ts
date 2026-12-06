@@ -8,6 +8,10 @@ export interface AppPaths {
   downloadsFile: string
   runtimeDir: string
   defaultModelsDir: string
+  defaultLibraryDir: string
+  recentFabricsFile: string
+  jobsDir: string
+  dbFile: string
 }
 
 export function makePaths(base: string): AppPaths {
@@ -17,6 +21,10 @@ export function makePaths(base: string): AppPaths {
     secretsFile: join(base, 'secrets.json'),
     downloadsFile: join(base, 'downloads.json'),
     runtimeDir: join(base, 'engine'),
-    defaultModelsDir: join(base, 'models')
+    defaultModelsDir: join(base, 'models'),
+    defaultLibraryDir: join(base, 'fabric-library'),
+    recentFabricsFile: join(base, 'recent-fabrics.json'),
+    jobsDir: join(base, 'jobs'),
+    dbFile: join(base, 'hatil.db')
   }
 }

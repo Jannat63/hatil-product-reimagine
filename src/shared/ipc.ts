@@ -15,7 +15,10 @@ import type {
   SecretName,
   Settings,
   VariantInstallState,
-  LocalBackend
+  LocalBackend,
+  LibraryImportProgress,
+  LibraryImportResult,
+  LibraryState
 } from './types.ts'
 import type { RuntimeBackendDef } from './catalog.ts'
 
@@ -48,6 +51,12 @@ export interface Channels {
   'engine:logs': { req: void; res: string[] }
   'dialog:pickFolder': { req: { title?: string; defaultPath?: string }; res: string | null }
   'dialog:pickFile': { req: { title?: string; extensions?: string[] }; res: string | null }
+  'dialog:pickFiles': { req: { title?: string; extensions?: string[] }; res: string[] }
+  'library:list': { req: void; res: LibraryState }
+  'library:import': { req: { paths: string[]; replace?: boolean }; res: LibraryImportResult[] }
+  'library:remove': { req: { id: string }; res: void }
+  'library:rename': { req: { id: string; code: string }; res: void }
+  'library:touch': { req: { ids: string[] }; res: void }
   'shell:openPath': { req: { path: string }; res: string }
   'storage:info': { req: void; res: { modelsDir: string; modelsBytes: number; freeBytes: number | null } }
 }
@@ -56,6 +65,8 @@ export interface Events {
   'downloads:update': DownloadItem[]
   'engine:status': EngineStatus
   'settings:changed': Settings
+  'library:progress': LibraryImportProgress
+  'library:changed': undefined
 }
 
 export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string }
