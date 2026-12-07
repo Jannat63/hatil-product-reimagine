@@ -18,6 +18,7 @@ import { detectHardware, freeDiskGb } from './services/hardware.ts'
 import { createCloudProvider } from './providers/index.ts'
 import type { Library } from './services/library.ts'
 import type { JobService } from './services/jobs.ts'
+import type { JobRunner } from './services/runner.ts'
 import { inspectFile } from './services/inspect.ts'
 import { OpenAICompatible } from './providers/openai.ts'
 
@@ -31,6 +32,9 @@ export interface Services {
   engine: LocalEngine
   library: Library
   jobs: JobService
+  runner: JobRunner
+  // Set by registerIpc: tells the window that a job changed.
+  onJobUpdated?: (jobId: string) => void
   modelsDir(): string
 }
 
@@ -236,14 +240,34 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   })
 
   handle('jobs:preview', (req) => s.jobs.preview(req))
+  // The window is told about job changes at most a few times a second, however fast images finish.
+  const pending = new Map<string, ReturnType<typeof setTimeout>>()
+  s.onJobUpdated = (jobId) => {
+    if (pending.has(jobId)) return
+    pending.set(jobId, setTimeout(() => {
+      pending.delete(jobId)
+      try {
+        send('jobs:updated', s.jobs.get(jobId))
+      } catch {
+        // the job was deleted in the meantime
+      }
+    }, 120))
+  }
+
   handle('jobs:create', async (req) => {
     const job = await s.jobs.create(req)
     send('library:changed', undefined)
-    return job
+    s.runner.start(job.id)
+    return s.jobs.get(job.id)
   })
+  handle('jobs:start', ({ id }) => s.runner.start(id))
+  handle('jobs:cancel', ({ id }) => s.runner.cancel(id))
   handle('jobs:get', ({ id }) => s.jobs.get(id))
   handle('jobs:list', () => s.jobs.list())
-  handle('jobs:delete', ({ id }) => s.jobs.remove(id))
+  handle('jobs:delete', async ({ id }) => {
+    await s.runner.cancel(id)
+    await s.jobs.remove(id)
+  })
 
   handle('shell:openPath', async ({ path }) => {
     const target = resolve(path)

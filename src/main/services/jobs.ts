@@ -38,6 +38,10 @@ function rows<T>(stmt: ReturnType<Db['prepare']>, ...params: (string | number | 
 export class JobService {
   private readonly d: JobDeps
 
+  probe(): EngineProbe {
+    return this.d.probe()
+  }
+
   constructor(deps: JobDeps) {
     this.d = deps
   }
@@ -187,8 +191,8 @@ export class JobService {
       const now = Date.now()
       tx(this.d.db, () => {
         this.d.db
-          .prepare('INSERT INTO jobs (id, sku, notes, texture, engine, engine_label, model, size, quality, input_fidelity, output_dir, estimated_cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(id, req.sku.trim(), req.notes.trim(), req.texture, req.engine, engine.label, model, settings.cloud.size, settings.cloud.quality, settings.cloud.inputFidelity, join(this.d.getOutputDir(), fileSafe(req.sku.trim(), 'product')), preview.estimatedCostUsd, now)
+          .prepare('INSERT INTO jobs (id, sku, notes, texture, engine, engine_label, provider, model, size, quality, input_fidelity, output_dir, estimated_cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id, req.sku.trim(), req.notes.trim(), req.texture, req.engine, engine.label, req.engine === 'cloud' ? settings.cloud.provider : '', model, settings.cloud.size, settings.cloud.quality, settings.cloud.inputFidelity, join(this.d.getOutputDir(), fileSafe(req.sku.trim(), 'product')), preview.estimatedCostUsd, now)
         const addPhoto = this.d.db.prepare('INSERT INTO job_photos (id, job_id, role, angle, file, original_name, ord) VALUES (?,?,?,?,?,?,?)')
         for (const p of photos) addPhoto.run(p.id, id, p.role, p.angle, p.file, p.name, p.ord)
         const addFabric = this.d.db.prepare('INSERT INTO job_fabrics (id, job_id, label, file, library_id, avg_r, avg_g, avg_b, ord) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -253,7 +257,7 @@ export class JobService {
       fabrics: fabrics.map((f) => ({ id: f.id, label: f.label, libraryId: f.library_id, avg: f.avg_r === null || f.avg_g === null || f.avg_b === null ? null : [f.avg_r, f.avg_g, f.avg_b] })),
       tasks: views,
       estimatedCostUsd: (job['estimated_cost_usd'] as number | null) ?? null,
-      totalCostUsd: views.reduce((n, t) => n + (t.costUsd ?? 0), 0),
+      totalCostUsd: Math.round(views.reduce((n, t) => n + (t.costUsd ?? 0), 0) * 10000) / 10000,
       outputDir: (job['output_dir'] as string | null) ?? null
     }
   }
@@ -288,4 +292,104 @@ export class JobService {
     const r = this.d.db.prepare('SELECT output_file FROM tasks WHERE id = ? AND job_id = ?').get(taskId, jobId) as { output_file: string | null } | undefined
     return r?.output_file ?? null
   }
+
+  // ───────── running (used by the generation runner) ─────────
+
+  getTaskContext(taskId: string): TaskContext {
+    const t = this.d.db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as Record<string, unknown> | undefined
+    if (!t) throw new Error('Unknown task.')
+    const job = this.d.db.prepare('SELECT * FROM jobs WHERE id = ?').get(t['job_id'] as string) as Record<string, unknown>
+    const fabric = this.d.db.prepare('SELECT id, label, file FROM job_fabrics WHERE id = ?').get(t['fabric_id'] as string) as { id: string; label: string; file: string }
+    const photos = rows<{ id: string; role: 'main' | 'detail'; angle: Angle | null; file: string; original_name: string; ord: number }>(
+      this.d.db.prepare('SELECT id, role, angle, file, original_name, ord FROM job_photos WHERE job_id = ? ORDER BY ord'),
+      t['job_id'] as string
+    )
+    return {
+      task: {
+        id: t['id'] as string,
+        jobId: t['job_id'] as string,
+        fabricId: t['fabric_id'] as string,
+        angle: t['angle'] as Angle,
+        version: t['version'] as number,
+        kind: t['kind'] as TaskView['kind'],
+        note: t['note'] as string,
+        draft: Boolean(t['draft']),
+        basePhotoId: (t['base_photo_id'] as string | null) ?? null,
+        detailPhotoId: (t['detail_photo_id'] as string | null) ?? null
+      },
+      job: {
+        id: job['id'] as string,
+        sku: job['sku'] as string,
+        notes: job['notes'] as string,
+        texture: job['texture'] as JobView['texture'],
+        engine: job['engine'] as JobView['engine'],
+        provider: job['provider'] as string,
+        model: job['model'] as string,
+        size: job['size'] as string,
+        quality: job['quality'] as string,
+        inputFidelity: job['input_fidelity'] as string,
+        outputDir: job['output_dir'] as string
+      },
+      fabric,
+      photos: photos.map((p) => ({ id: p.id, role: p.role, angle: p.angle, file: p.file, name: p.original_name }))
+    }
+  }
+
+  queuedTasks(jobIds: string[]): { id: string; jobId: string }[] {
+    if (jobIds.length === 0) return []
+    const marks = jobIds.map(() => '?').join(',')
+    return rows<{ id: string; job_id: string }>(
+      this.d.db.prepare(`SELECT id, job_id FROM tasks WHERE status = 'queued' AND job_id IN (${marks}) ORDER BY created_at, rowid`),
+      ...jobIds
+    ).map((r) => ({ id: r.id, jobId: r.job_id }))
+  }
+
+  openJobIds(): string[] {
+    return rows<{ job_id: string }>(this.d.db.prepare("SELECT DISTINCT job_id FROM tasks WHERE status IN ('queued','generating')")).map((r) => r.job_id)
+  }
+
+  setGenerating(taskId: string): void {
+    this.d.db.prepare("UPDATE tasks SET status = 'generating', started_at = ?, error = NULL WHERE id = ?").run(Date.now(), taskId)
+  }
+
+  setReady(taskId: string, r: { outputFile: string; costUsd: number | null; usage: unknown; prompt: string; fidelity?: FidelityResult | null }): void {
+    this.d.db
+      .prepare("UPDATE tasks SET status = 'ready', output_file = ?, cost_usd = ?, usage_json = ?, prompt = ?, fidelity_json = ?, error = NULL, finished_at = ? WHERE id = ?")
+      .run(r.outputFile, r.costUsd, r.usage ? JSON.stringify(r.usage) : null, r.prompt, r.fidelity ? JSON.stringify(r.fidelity) : null, Date.now(), taskId)
+  }
+
+  setFailed(taskId: string, error: string): void {
+    this.d.db.prepare("UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE id = ?").run(error, Date.now(), taskId)
+  }
+
+  // Fails every task of a job that has not started, with a reason (for example a rejected key).
+  failQueued(jobId: string, error: string): number {
+    const r = this.d.db.prepare("UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE job_id = ? AND status = 'queued'").run(error, Date.now(), jobId)
+    return Number(r.changes)
+  }
+
+  setCanceled(taskId: string): void {
+    this.d.db.prepare("UPDATE tasks SET status = 'canceled', finished_at = ? WHERE id = ?").run(Date.now(), taskId)
+  }
+
+  cancelQueued(jobId: string): number {
+    const r = this.d.db.prepare("UPDATE tasks SET status = 'canceled', finished_at = ? WHERE job_id = ? AND status = 'queued'").run(Date.now(), jobId)
+    return Number(r.changes)
+  }
+
+  // After a crash or a closed window, images that were in progress cannot be trusted. They are marked failed so
+  // nothing is silently billed again; the person decides whether to retry them.
+  recoverInterrupted(): number {
+    const r = this.d.db
+      .prepare("UPDATE tasks SET status = 'failed', error = ?, finished_at = ? WHERE status = 'generating'")
+      .run('The app was closed while this image was being made. Press Retry if you still need it.', Date.now())
+    return Number(r.changes)
+  }
+}
+
+export interface TaskContext {
+  task: { id: string; jobId: string; fabricId: string; angle: Angle; version: number; kind: TaskView['kind']; note: string; draft: boolean; basePhotoId: string | null; detailPhotoId: string | null }
+  job: { id: string; sku: string; notes: string; texture: JobView['texture']; engine: JobView['engine']; provider: string; model: string; size: string; quality: string; inputFidelity: string; outputDir: string }
+  fabric: { id: string; label: string; file: string }
+  photos: { id: string; role: 'main' | 'detail'; angle: Angle | null; file: string; name: string }[]
 }

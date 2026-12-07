@@ -68,6 +68,8 @@ export interface Channels {
   'jobs:get': { req: { id: string }; res: JobView }
   'jobs:list': { req: void; res: JobListItem[] }
   'jobs:delete': { req: { id: string }; res: void }
+  'jobs:start': { req: { id: string }; res: void }
+  'jobs:cancel': { req: { id: string }; res: void }
   'shell:openPath': { req: { path: string }; res: string }
   'storage:info': { req: void; res: { modelsDir: string; modelsBytes: number; freeBytes: number | null } }
 }

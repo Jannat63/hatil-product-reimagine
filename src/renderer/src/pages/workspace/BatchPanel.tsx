@@ -1,6 +1,7 @@
 import type { JobView, TaskView } from '../../../../shared/types.ts'
 import { ANGLES } from '../../../../shared/types.ts'
-import { Badge, type Tone } from '../../components/ui.tsx'
+import { Badge, Btn, type Tone } from '../../components/ui.tsx'
+import { invoke } from '../../lib/api.ts'
 
 const STATUS: Record<TaskView['status'], [string, Tone]> = {
   queued: ['Queued', 'neutral'],
@@ -59,6 +60,8 @@ export function BatchPanel({ job }: { job: JobView | null }): React.JSX.Element 
     )
   }
   const ready = job.tasks.filter((t) => t.status === 'ready').length
+  const working = job.tasks.some((t) => t.status === 'generating')
+  const waiting = job.tasks.some((t) => t.status === 'queued')
   return (
     <div className="batch">
       <div className="row">
@@ -66,8 +69,16 @@ export function BatchPanel({ job }: { job: JobView | null }): React.JSX.Element 
           <h2 id="result-sku">{job.sku}</h2>
           <p className="muted small">
             {job.fabrics.length} fabric{job.fabrics.length === 1 ? '' : 's'} · {job.engineLabel} · {ready} of {job.tasks.length} ready
+            {job.totalCostUsd > 0 ? ` · about $${job.totalCostUsd.toFixed(2)} so far` : ''}
           </p>
         </div>
+        <span style={{ flex: 1 }} />
+        {(working || waiting) && (
+          <Btn onClick={() => void invoke('jobs:cancel', { id: job.id })}>Stop batch</Btn>
+        )}
+        {waiting && !working && (
+          <Btn kind="primary" onClick={() => void invoke('jobs:start', { id: job.id })}>Start waiting images</Btn>
+        )}
       </div>
       {job.fabrics.map((f) => (
         <section key={f.id} className="fabric-row">

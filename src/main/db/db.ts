@@ -11,6 +11,7 @@ const MIGRATIONS: string[] = [
     texture TEXT NOT NULL,
     engine TEXT NOT NULL,
     engine_label TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
     model TEXT NOT NULL DEFAULT '',
     size TEXT NOT NULL,
     quality TEXT NOT NULL,

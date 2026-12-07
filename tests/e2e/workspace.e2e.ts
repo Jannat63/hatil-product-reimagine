@@ -1,4 +1,7 @@
 import { createServer } from 'node:http'
+import { readdir } from 'node:fs/promises'
+import sharp from 'sharp'
+import { parseMultipart, readBody } from '../helpers/multipart.ts'
 import type { AddressInfo } from 'node:net'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -6,9 +9,20 @@ import { answerFileDialog, check, launch } from './helpers.ts'
 import { makeImage } from '../helpers/images.ts'
 
 async function main(): Promise<void> {
-  const models = createServer((req, res) => {
-    if (req.url === '/v1/models') res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'edit-model' }] }))
-    else res.writeHead(404).end()
+  let editCalls = 0
+  // A stand-in image service: answers with a flat picture in the average color of the swatch it was sent.
+  const models = createServer(async (req, res) => {
+    if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'edit-model' }] }))
+    if (req.url === '/v1/images/edits' && req.method === 'POST') {
+      editCalls++
+      const parts = parseMultipart(await readBody(req), req.headers['content-type'] ?? '').filter((p) => p.name === 'image[]')
+      const stats = await sharp(parts[1].data).stats()
+      const [r, g, b] = stats.channels.map((c) => Math.round(c.mean))
+      const out = await sharp({ create: { width: 512, height: 512, channels: 3, background: { r, g, b } } }).png().toBuffer()
+      await new Promise((ok) => setTimeout(ok, 150))
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ b64_json: out.toString('base64') }] }))
+    }
+    res.writeHead(404).end()
   })
   await new Promise<void>((r) => models.listen(0, '127.0.0.1', r))
   const apiUrl = `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`
@@ -32,8 +46,11 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'Save & test' }).click()
     await page.getByText(/Connected\./).waitFor()
 
+    const outDir = join(rig.work, 'out')
+    await page.evaluate(async (dir) => (globalThis as unknown as { api: { invoke: (c: string, p: unknown) => Promise<unknown> } }).api.invoke('settings:update', { storage: { outputDir: dir }, cloud: { costPerImageUsd: 0.04 } }), outDir)
+
     // Fill the library through the app's own import.
-    await page.evaluate(async (paths) => window.api.invoke('library:import', { paths }), ['HF-217', 'HF-218', 'HF-300'].map((c) => join(src, `${c}.png`)))
+    await page.evaluate(async (paths) => (globalThis as unknown as { api: { invoke: (c: string, p: unknown) => Promise<unknown> } }).api.invoke('library:import', { paths }), ['HF-217', 'HF-218', 'HF-300'].map((c) => join(src, `${c}.png`)))
 
     await page.getByRole('button', { name: 'Workspace', exact: true }).click()
     await page.getByText('Your batch will appear here').waitFor()
@@ -84,7 +101,33 @@ async function main(): Promise<void> {
     await page.locator('#result-sku').waitFor()
     check((await page.locator('#result-sku').textContent()) === 'Lungwort-351', 'the batch panel shows the product')
     check((await page.locator('.result-tile').count()) === 9, 'nine result tiles are created (3 fabrics × 3 angles)')
+    await page.getByText('Done', { exact: true }).first().waitFor({ timeout: 40_000 })
+    check((await page.locator('.result-tile[data-status="ready"]').count()) === 9, 'all nine images finished')
+    check(editCalls === 9, `nine requests were sent to the image service (${editCalls})`)
+    const imgOk = await page.locator('.result-tile img').first().evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth === 512)
+    check(imgOk, 'finished pictures are shown in the batch panel')
+    await page.getByText(/about \$0\.36 so far/).waitFor()
+    check(true, 'the running cost is shown (9 × $0.04)')
+    const saved = (await readdir(join(outDir, 'Lungwort-351'))).sort()
+    check(saved.length === 9 && saved.includes('Lungwort-351_HF-217_A1.jpg') && saved.includes('Lungwort-351_My swatch_A3.jpg'), 'images are saved in the output folder with tidy names')
+    const px = async (name: string) => (await sharp(join(outDir, 'Lungwort-351', name)).stats()).channels.map((c) => Math.round(c.mean))
+    const red = await px('Lungwort-351_HF-217_A1.jpg')
+    check(red[0] > 170 && red[1] < 90 && red[2] < 80, `HF-217 came out red (${red})`)
+    const green = await px('Lungwort-351_HF-300_A2.jpg')
+    check(green[1] > 120 && green[0] < 80, `HF-300 came out green (${green})`)
     await rig.shot('ws-06-batch')
+
+    // The same job through the free local engine (here: a server that is already running).
+    await page.evaluate(async (url) => (globalThis as unknown as { api: { invoke: (c: string, p: unknown) => Promise<unknown> } }).api.invoke('settings:update', { local: { source: 'external', externalUrl: url } }), apiUrl)
+    await page.getByLabel('Made by').selectOption('local')
+    await page.getByRole('button', { name: 'Review batch setup' }).click()
+    await page.getByText(/Free: the local engine runs on this computer/).waitFor()
+    await page.getByRole('button', { name: 'Generate batch' }).click()
+    await page.getByText(/Local server · 0 of 9 ready|Local server · \d of 9 ready/).first().waitFor()
+    await page.getByText('Done', { exact: true }).first().waitFor({ timeout: 40_000 })
+    await page.waitForFunction(() => document.querySelectorAll('.result-tile[data-status="ready"]').length === 9)
+    check(editCalls === 18, `the local-engine batch also made nine images (${editCalls} requests in total)`)
+    check(((await page.locator('.batch p.small').first().textContent()) ?? '').includes('Local server'), 'the batch is labelled with the local engine')
 
     // The form survives a trip to another page.
     await page.getByRole('button', { name: 'History', exact: true }).click()
