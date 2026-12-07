@@ -25,7 +25,8 @@ import type {
   JobPreview,
   JobView,
   JobListItem,
-  TestGenerateResult
+  TestGenerateResult,
+  RetryKind
 } from './types.ts'
 import type { RuntimeBackendDef } from './catalog.ts'
 
@@ -71,6 +72,9 @@ export interface Channels {
   'jobs:get': { req: { id: string }; res: JobView }
   'jobs:list': { req: void; res: JobListItem[] }
   'jobs:delete': { req: { id: string }; res: void }
+  'jobs:retry': { req: { jobId: string; kind: RetryKind; taskIds: string[]; note: string; detailPath?: string }; res: JobView }
+  'jobs:saveImage': { req: { jobId: string; taskId: string }; res: string | null }
+  'jobs:openFolder': { req: { id: string }; res: string }
   'jobs:start': { req: { id: string }; res: void }
   'jobs:cancel': { req: { id: string }; res: void }
   'shell:openPath': { req: { path: string }; res: string }

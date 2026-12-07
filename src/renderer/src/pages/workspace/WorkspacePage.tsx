@@ -273,7 +273,7 @@ export default function WorkspacePage(): React.JSX.Element {
         </Card>
 
         <Card title="Batch review" eyebrow="STEP 2" actions={job ? <Badge tone={job.finished ? 'ok' : 'info'}>{job.finished ? 'Done' : 'Working'}</Badge> : <Badge>No batch</Badge>}>
-          <BatchPanel job={job} />
+          <BatchPanel job={job} onJob={setJob} />
         </Card>
       </div>
 

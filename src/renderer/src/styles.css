@@ -205,3 +205,19 @@ table.files td small { display: block; color: var(--muted); font-size: 12px; }
 .test-pair figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
 .test-pair img { width: 100%; display: block; }
 .test-pair figcaption { padding: 6px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+
+/* Review */
+.result-img { position: relative; border: 0; padding: 0; background: #fff; cursor: zoom-in; display: block; }
+.draft-tag { position: absolute; top: 8px; left: 8px; background: var(--warn-bg); color: var(--warn); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 999px; }
+.review-actions { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 8px; }
+.review-number { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #ece8e0; font-size: 12px; margin-right: 4px; }
+.checks { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: grid; gap: 6px; max-height: 240px; overflow: auto; margin: 0; }
+.checks legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
+.image-dialog { width: min(94vw, 980px); }
+.image-dialog img.big { max-height: 66vh; }
+.compare { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.compare figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.compare img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; max-height: none; }
+.compare figcaption { padding: 6px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+.pill { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 3px 12px; font: inherit; cursor: pointer; }
+.pill.on { background: #1d1b19; color: #fff; border-color: #1d1b19; }

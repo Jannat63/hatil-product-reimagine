@@ -10,12 +10,15 @@ import { makeImage } from '../helpers/images.ts'
 
 async function main(): Promise<void> {
   let editCalls = 0
+  const prompts: string[] = []
   // A stand-in image service: answers with a flat picture in the average color of the swatch it was sent.
   const models = createServer(async (req, res) => {
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'edit-model' }] }))
     if (req.url === '/v1/images/edits' && req.method === 'POST') {
       editCalls++
-      const parts = parseMultipart(await readBody(req), req.headers['content-type'] ?? '').filter((p) => p.name === 'image[]')
+      const all = parseMultipart(await readBody(req), req.headers['content-type'] ?? '')
+      const parts = all.filter((p) => p.name === 'image[]')
+      prompts.push(all.find((p) => p.name === 'prompt')?.data.toString() ?? '')
       const stats = await sharp(parts[1].data).stats()
       const [r, g, b] = stats.channels.map((c) => Math.round(c.mean))
       const out = await sharp({ create: { width: 512, height: 512, channels: 3, background: { r, g, b } } }).png().toBuffer()
@@ -117,6 +120,32 @@ async function main(): Promise<void> {
     check(green[1] > 120 && green[0] < 80, `HF-300 came out green (${green})`)
     await rig.shot('ws-06-batch')
 
+    // Review: open a picture, compare it, then retry the framing.
+    await page.getByRole('button', { name: 'Open A1 · HF-217' }).click()
+    await page.getByRole('dialog', { name: 'A1 HF-217' }).waitFor()
+    await page.getByRole('button', { name: 'Compare with photo and swatch' }).click()
+    check((await page.locator('.compare img').count()) === 3, 'compare shows the original photo, the swatch and the result')
+    const cmpOk = await page.locator('.compare img').evaluateAll((els) => els.every((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0))
+    check(cmpOk, 'all three compare pictures load')
+    await rig.shot('ws-06b-compare')
+    await page.getByRole('button', { name: 'Close' }).click()
+
+    await page.getByRole('button', { name: /Adjust size or framing/ }).click()
+    await page.getByRole('dialog', { name: 'Adjust size or framing' }).waitFor()
+    check(await page.getByRole('button', { name: 'Regenerate' }).isDisabled(), 'Regenerate waits until images are chosen and a note is written')
+    check((await page.locator('.checks input:checked').count()) === 0, 'no image is preselected, so nothing is billed by accident')
+    await page.getByRole('checkbox', { name: /A1 · HF-217/ }).check()
+    await page.getByPlaceholder(/make the sofa smaller/).fill('make the sofa smaller and centered')
+    await rig.shot('ws-06c-retry')
+    await page.getByRole('button', { name: 'Regenerate' }).click()
+    await page.getByRole('button', { name: 'Open A1 · HF-217 · v2' }).waitFor({ timeout: 30_000 })
+    check((await page.locator('.result-tile').count()) === 10, 'the retry added a tenth picture (v2) and kept the first')
+    check(editCalls === 10, `exactly one more request was sent (${editCalls})`)
+    check(/Adjust the size and framing: make the sofa smaller and centered/.test(prompts.at(-1) ?? ''), 'the retry note was sent to the image service')
+    await page.getByRole('button', { name: 'Open A1 · HF-217 · v2' }).click()
+    check((await page.getByRole('button', { name: 'v1', exact: true }).count()) === 1, 'the viewer offers v1 and v2')
+    await page.getByRole('button', { name: 'Close' }).click()
+
     // The same job through the free local engine (here: a server that is already running).
     await page.evaluate(async (url) => (globalThis as unknown as { api: { invoke: (c: string, p: unknown) => Promise<unknown> } }).api.invoke('settings:update', { local: { source: 'external', externalUrl: url } }), apiUrl)
     await page.getByLabel('Made by').selectOption('local')
@@ -126,7 +155,7 @@ async function main(): Promise<void> {
     await page.getByText(/Local server · 0 of 9 ready|Local server · \d of 9 ready/).first().waitFor()
     await page.getByText('Done', { exact: true }).first().waitFor({ timeout: 40_000 })
     await page.waitForFunction(() => document.querySelectorAll('.result-tile[data-status="ready"]').length === 9)
-    check(editCalls === 18, `the local-engine batch also made nine images (${editCalls} requests in total)`)
+    check(editCalls === 19, `the local-engine batch also made nine images (${editCalls} requests in total)`)
     check(((await page.locator('.batch p.small').first().textContent()) ?? '').includes('Local server'), 'the batch is labelled with the local engine')
 
     // The form survives a trip to another page.

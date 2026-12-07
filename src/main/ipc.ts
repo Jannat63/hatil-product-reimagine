@@ -1,7 +1,7 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { stat } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { copyFile, mkdir, stat } from 'node:fs/promises'
+import { basename, dirname, resolve, sep } from 'node:path'
 import type { Channels, Envelope, Events } from '../shared/ipc.ts'
 import type { AppInfo, CloudProvider, SecretName } from '../shared/types.ts'
 import { MODEL_PACKS, PINNED_RUNTIME_TAG, RUNTIME_BACKENDS, findVariant, recommend } from '../shared/catalog.ts'
@@ -211,6 +211,27 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     send('library:changed', undefined)
     s.runner.start(job.id)
     return s.jobs.get(job.id)
+  })
+  handle('jobs:retry', async ({ jobId, kind, taskIds, note, detailPath }) => {
+    if (!['initial', 'framing', 'fabric', 'detail'].includes(kind)) throw new Error('Unknown retry type.')
+    const job = await s.jobs.retry(jobId, kind, taskIds, note, detailPath)
+    s.runner.start(jobId)
+    return s.jobs.get(job.id)
+  })
+  handle('jobs:saveImage', async ({ jobId, taskId }) => {
+    const file = s.jobs.taskOutputFile(jobId, taskId)
+    if (!file) throw new Error('This image has not been made yet.')
+    const win = getWindow()
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save image', defaultPath: basename(file), filters: [{ name: 'JPEG picture', extensions: ['jpg'] }] })
+    if (r.canceled || !r.filePath) return null
+    await copyFile(file, r.filePath)
+    return r.filePath
+  })
+  handle('jobs:openFolder', async ({ id }) => {
+    const dir = s.jobs.outputDirOf(id)
+    if (!dir) return 'This batch has no output folder.'
+    await mkdir(dir, { recursive: true })
+    return shell.openPath(dir)
   })
   handle('jobs:start', ({ id }) => s.runner.start(id))
   handle('jobs:cancel', ({ id }) => s.runner.cancel(id))

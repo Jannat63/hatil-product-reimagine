@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type {
-  Angle, FidelityResult, JobFabricInput, JobListItem, JobPreview, JobRequest, JobView, PreviewTask, Settings, TaskStatus, TaskView
+  Angle, FidelityResult, JobFabricInput, JobListItem, JobPreview, JobRequest, JobView, PreviewTask, RetryKind, Settings, TaskStatus, TaskView
 } from '../../shared/types.ts'
 import { ANGLES } from '../../shared/types.ts'
 import { MAX_DETAIL_PHOTOS, MAX_FABRICS, MAX_PHOTOS, fileSafe, pickBase, uniqueLabels } from '../../shared/jobs.ts'
@@ -236,6 +236,7 @@ export class JobService {
       note: t.note as string,
       status: t.status as TaskStatus,
       draft: Boolean(t.draft),
+      basePhotoId: (t.base_photo_id as string | null) ?? null,
       hasOutput: Boolean(t.output_file),
       error: (t.error as string | null) ?? null,
       costUsd: (t.cost_usd as number | null) ?? null,
@@ -291,6 +292,55 @@ export class JobService {
   taskOutputFile(jobId: string, taskId: string): string | null {
     const r = this.d.db.prepare('SELECT output_file FROM tasks WHERE id = ? AND job_id = ?').get(taskId, jobId) as { output_file: string | null } | undefined
     return r?.output_file ?? null
+  }
+
+  // ───────── retries ─────────
+
+  // Queues new versions of chosen images. Failed images with no picture are simply queued again.
+  async retry(jobId: string, kind: RetryKind, taskIds: string[], noteRaw: string, detailPath?: string): Promise<JobView> {
+    const job = this.get(jobId)
+    const note = noteRaw.trim().slice(0, 500)
+    if (taskIds.length === 0) throw new Error('Select the images to retry.')
+    if ((kind === 'framing' || kind === 'detail') && !note) throw new Error(kind === 'framing' ? 'Describe what should change about the size or framing.' : 'Describe the product detail that should be fixed.')
+    const chosen = taskIds.map((id) => job.tasks.find((t) => t.id === id))
+    if (chosen.some((t) => !t)) throw new Error('One of the selected images no longer exists.')
+    const tasks = chosen as TaskView[]
+    if (tasks.some((t) => t.status === 'queued' || t.status === 'generating')) throw new Error('Choose images that have finished. Some of the selected ones are still waiting or being made.')
+
+    let detailPhotoId: string | null = null
+    if (kind === 'detail' && detailPath) {
+      const info = await inspectFile(detailPath)
+      if (info.error) throw new Error(`${info.name}: ${info.error}`)
+      const out = await toJpeg(detailPath, 2048, 92)
+      const n = job.photos.filter((p) => p.role === 'detail').length + 1
+      const file = join(this.d.jobsDir, jobId, 'inputs', `detail-fix-${n}-${newId().slice(0, 4)}.jpg`)
+      await mkdir(join(this.d.jobsDir, jobId, 'inputs'), { recursive: true })
+      await writeFile(file, out.data)
+      detailPhotoId = newId()
+      const ord = this.d.db.prepare("SELECT COALESCE(MAX(ord), -1) + 1 AS n FROM job_photos WHERE job_id = ? AND role = 'detail'").get(jobId) as { n: number }
+      this.d.db.prepare('INSERT INTO job_photos (id, job_id, role, angle, file, original_name, ord) VALUES (?,?,?,?,?,?,?)').run(detailPhotoId, jobId, 'detail', null, file, basename(detailPath), ord.n)
+    }
+
+    const now = Date.now()
+    tx(this.d.db, () => {
+      const nextVersion = this.d.db.prepare('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM tasks WHERE job_id = ? AND fabric_id = ? AND angle = ?')
+      const add = this.d.db.prepare('INSERT INTO tasks (id, job_id, fabric_id, angle, version, kind, note, status, draft, base_photo_id, detail_photo_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+      const requeue = this.d.db.prepare("UPDATE tasks SET status = 'queued', error = NULL, finished_at = NULL, created_at = ? WHERE id = ?")
+      for (const t of tasks) {
+        if (kind === 'initial' && !t.hasOutput) {
+          requeue.run(now, t.id)
+          continue
+        }
+        const v = (nextVersion.get(jobId, t.fabricId, t.angle) as { v: number }).v
+        add.run(newId(), jobId, t.fabricId, t.angle, v, kind, kind === 'initial' ? '' : note, 'queued', t.draft ? 1 : 0, t.basePhotoId, detailPhotoId, now)
+      }
+    })
+    return this.get(jobId)
+  }
+
+  outputDirOf(jobId: string): string | null {
+    const r = this.d.db.prepare('SELECT output_dir FROM jobs WHERE id = ?').get(jobId) as { output_dir: string | null } | undefined
+    return r?.output_dir ?? null
   }
 
   // ───────── running (used by the generation runner) ─────────

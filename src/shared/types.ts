@@ -384,6 +384,7 @@ export interface TaskView {
   note: string
   status: TaskStatus
   draft: boolean
+  basePhotoId: string | null
   hasOutput: boolean
   error: string | null
   costUsd: number | null

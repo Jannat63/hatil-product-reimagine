@@ -1,7 +1,10 @@
-import type { JobView, TaskView } from '../../../../shared/types.ts'
+import type { JobView, RetryKind, TaskView } from '../../../../shared/types.ts'
 import { ANGLES } from '../../../../shared/types.ts'
+import { useState } from 'react'
 import { Badge, Btn, type Tone } from '../../components/ui.tsx'
 import { invoke } from '../../lib/api.ts'
+import { ImageDialog } from './ImageDialog.tsx'
+import { RETRY_TITLES, RetryDialog } from './RetryDialog.tsx'
 
 const STATUS: Record<TaskView['status'], [string, Tone]> = {
   queued: ['Queued', 'neutral'],
@@ -15,17 +18,25 @@ export function taskName(t: TaskView): string {
   return `${t.angle} · ${t.fabricLabel}${t.version > 1 ? ` · v${t.version}` : ''}`
 }
 
-export function TaskTile({ job, task }: { job: JobView; task: TaskView }): React.JSX.Element {
+export function TaskTile({ job, task, onOpen }: { job: JobView; task: TaskView; onOpen: (t: TaskView) => void }): React.JSX.Element {
   const [label, tone] = STATUS[task.status]
   const angle = ANGLES.find((a) => a.code === task.angle)
   return (
     <article className="result-tile" data-status={task.status}>
       {task.hasOutput ? (
-        <img src={`hatil://job/${job.id}/task/${task.id}?v=${task.finishedAt ?? 0}`} alt={`${job.sku} in ${task.fabricLabel}, ${angle?.name.toLowerCase()}`} />
+        <button type="button" className="result-img" onClick={() => onOpen(task)} aria-label={`Open ${taskName(task)}`}>
+          <img src={`hatil://job/${job.id}/task/${task.id}?v=${task.finishedAt ?? 0}`} alt={`${job.sku} in ${task.fabricLabel}, ${angle?.name.toLowerCase()}`} />
+          {task.draft && <span className="draft-tag">DRAFT</span>}
+        </button>
       ) : (
         <div className="result-ph">
           <span>{label}</span>
           {task.error && <small>{task.error}</small>}
+          {task.status === 'failed' && (
+            <Btn small onClick={() => void invoke('jobs:retry', { jobId: job.id, kind: 'initial', taskIds: [task.id], note: '' })}>
+              Try again
+            </Btn>
+          )}
         </div>
       )}
       <div className="result-cap">
@@ -36,13 +47,15 @@ export function TaskTile({ job, task }: { job: JobView; task: TaskView }): React
             {task.draft ? ' · DRAFT' : ''}
           </small>
         </div>
-        <Badge tone={tone}>{label}</Badge>
+        {task.hasOutput && task.fidelity && task.fidelity.level !== 'good' && task.fidelity.level !== 'unknown' ? <Badge tone={task.fidelity.level === 'poor' ? 'bad' : 'warn'}>Check</Badge> : <Badge tone={tone}>{label}</Badge>}
       </div>
     </article>
   )
 }
 
-export function BatchPanel({ job }: { job: JobView | null }): React.JSX.Element {
+export function BatchPanel({ job, onJob }: { job: JobView | null; onJob: (j: JobView) => void }): React.JSX.Element {
+  const [open, setOpen] = useState<string | null>(null)
+  const [retry, setRetry] = useState<Exclude<RetryKind, 'initial'> | null>(null)
   if (!job) {
     return (
       <div className="empty">
@@ -60,8 +73,11 @@ export function BatchPanel({ job }: { job: JobView | null }): React.JSX.Element 
     )
   }
   const ready = job.tasks.filter((t) => t.status === 'ready').length
+  const failed = job.tasks.filter((t) => t.status === 'failed').length
   const working = job.tasks.some((t) => t.status === 'generating')
   const waiting = job.tasks.some((t) => t.status === 'queued')
+  const openTask = job.tasks.find((t) => t.id === open) ?? null
+  const hasDraft = job.tasks.some((t) => t.draft && t.status === 'ready')
   return (
     <div className="batch">
       <div className="row">
@@ -73,23 +89,45 @@ export function BatchPanel({ job }: { job: JobView | null }): React.JSX.Element 
           </p>
         </div>
         <span style={{ flex: 1 }} />
-        {(working || waiting) && (
-          <Btn onClick={() => void invoke('jobs:cancel', { id: job.id })}>Stop batch</Btn>
-        )}
+        {(working || waiting) && <Btn onClick={() => void invoke('jobs:cancel', { id: job.id })}>Stop batch</Btn>}
         {waiting && !working && (
           <Btn kind="primary" onClick={() => void invoke('jobs:start', { id: job.id })}>Start waiting images</Btn>
         )}
+        {ready > 0 && <Btn kind="quiet" onClick={() => void invoke('jobs:openFolder', { id: job.id })}>Open folder</Btn>}
       </div>
+      {failed > 0 && job.finished && (
+        <div className="banner warn" role="status">{failed} image{failed === 1 ? '' : 's'} failed. Open the failed tiles for the reason, then press Try again.</div>
+      )}
+      {hasDraft && job.finished && (
+        <div className="banner warn" id="draft-notice">
+          <strong>Reconstructed views are drafts.</strong> Verify their details against matching photos or renders before website use.
+        </div>
+      )}
       {job.fabrics.map((f) => (
         <section key={f.id} className="fabric-row">
           <h3>{f.label}</h3>
           <div className="result-grid">
             {job.tasks.filter((t) => t.fabricId === f.id).map((t) => (
-              <TaskTile key={t.id} job={job} task={t} />
+              <TaskTile key={t.id} job={job} task={t} onOpen={(x) => setOpen(x.id)} />
             ))}
           </div>
         </section>
       ))}
+      {job.finished && ready + failed > 0 && (
+        <div className="review-actions">
+          <h3>Need a change?</h3>
+          <p className="muted small">Retry any image that needs work. Each retried image is a new request{job.engine === 'cloud' ? ' that the provider bills' : ' (free on this computer)'}. Earlier versions are kept.</p>
+          <div className="row wrap">
+            {(Object.keys(RETRY_TITLES) as (keyof typeof RETRY_TITLES)[]).map((k, i) => (
+              <Btn key={k} onClick={() => setRetry(k)}>
+                <span className="review-number">{i + 1}</span> {RETRY_TITLES[k]}
+              </Btn>
+            ))}
+          </div>
+        </div>
+      )}
+      {openTask && <ImageDialog job={job} task={openTask} onSelect={(t) => setOpen(t.id)} onClose={() => setOpen(null)} />}
+      {retry && <RetryDialog job={job} kind={retry} onDone={onJob} onClose={() => setRetry(null)} />}
     </div>
   )
 }

@@ -264,3 +264,77 @@ test('prompts: describe every picture, apply texture and notes, and handle retri
   assert.ok(buildPrompt({ ...base, note: 'x'.repeat(2000), kind: 'framing' }).length < 3000, 'long notes are trimmed')
   void stat
 })
+
+test('retry: a framing retry makes a new version, keeps the old picture, and sends the note', async () => {
+  const r = await rig()
+  try {
+    const job = await r.jobs.create(await r.request({ fabrics: [{ kind: 'file', path: await r.make('one.jpg') }] }))
+    r.runner.start(job.id)
+    await r.runner.idle()
+    const first = r.jobs.get(job.id)
+    const a1 = first.tasks.find((t) => t.angle === 'A1')!
+    await assert.rejects(r.jobs.retry(job.id, 'framing', [a1.id], '  '), /Describe what should change/)
+    await assert.rejects(r.jobs.retry(job.id, 'framing', [], 'smaller'), /Select the images/)
+    await assert.rejects(r.jobs.retry(job.id, 'framing', ['nope'], 'smaller'), /no longer exists/)
+    const queued = await r.jobs.retry(job.id, 'framing', [a1.id], 'make the sofa smaller in the frame')
+    assert.equal(queued.tasks.length, 4)
+    assert.deepEqual(queued.tasks.filter((t) => t.angle === 'A1').map((t) => [t.version, t.kind, t.status]), [[1, 'initial', 'ready'], [2, 'framing', 'queued']])
+    await assert.rejects(r.jobs.retry(job.id, 'fabric', [queued.tasks.find((t) => t.version === 2)!.id], ''), /still waiting/)
+    r.provider.calls.length = 0
+    r.runner.start(job.id)
+    await r.runner.idle()
+    const done = r.jobs.get(job.id)
+    const v2 = done.tasks.find((t) => t.version === 2)!
+    assert.equal(v2.status, 'ready')
+    assert.match(r.provider.calls[0].prompt, /Adjust the size and framing: make the sofa smaller in the frame/)
+    const files = await readdir(done.outputDir!)
+    assert.ok(files.includes('Lungwort-351_one_A1.jpg') && files.includes('Lungwort-351_one_A1_v2.jpg'), 'both versions are kept')
+    assert.equal(done.tasks.filter((t) => t.status === 'ready').length, 4)
+  } finally {
+    await r.cleanup()
+  }
+})
+
+test('retry: a failed image with no picture is queued again instead of getting a new version', async () => {
+  const r = await rig()
+  try {
+    r.provider.plan = (call) => (call === 1 ? new ProviderError('bad-request', 'Could not use this request.', 400) : null)
+    const job = await r.jobs.create(await r.request({ fabrics: [{ kind: 'file', path: await r.make('one.jpg') }] }))
+    r.runner.start(job.id)
+    await r.runner.idle()
+    const failed = r.jobs.get(job.id).tasks.find((t) => t.status === 'failed')!
+    const after = await r.jobs.retry(job.id, 'initial', [failed.id], '')
+    assert.equal(after.tasks.length, 3, 'no extra version was created')
+    assert.equal(after.tasks.find((t) => t.id === failed.id)!.status, 'queued')
+    r.runner.start(job.id)
+    await r.runner.idle()
+    assert.ok(r.jobs.get(job.id).tasks.every((t) => t.status === 'ready' && t.version === 1))
+  } finally {
+    await r.cleanup()
+  }
+})
+
+test('retry: a detail retry adds the close-up and asks the model to reproduce it', async () => {
+  const r = await rig()
+  try {
+    const job = await r.jobs.create(await r.request({ fabrics: [{ kind: 'file', path: await r.make('one.jpg') }] }))
+    r.runner.start(job.id)
+    await r.runner.idle()
+    const a2 = r.jobs.get(job.id).tasks.find((t) => t.angle === 'A2')!
+    const detail = await r.make('button.jpg', '#552200')
+    await r.jobs.retry(job.id, 'detail', [a2.id], 'the buttons are missing', detail)
+    r.provider.calls.length = 0
+    r.runner.start(job.id)
+    await r.runner.idle()
+    assert.equal(r.provider.calls.length, 1)
+    const call = r.provider.calls[0]
+    assert.deepEqual(call.images.map((i) => i.name), ['product.jpg', 'fabric-swatch.jpg', 'detail-to-fix.jpg'])
+    assert.match(call.prompt, /Fix this product detail: the buttons are missing/)
+    assert.match(call.prompt, /Image 3: a close-up showing exactly how one product detail must look/)
+    const view = r.jobs.get(job.id)
+    assert.equal(view.photos.filter((p) => p.role === 'detail').length, 1)
+    await assert.rejects(r.jobs.retry(job.id, 'detail', [a2.id], 'x', join(r.root, 'missing.jpg')), /could not be found/)
+  } finally {
+    await r.cleanup()
+  }
+})
