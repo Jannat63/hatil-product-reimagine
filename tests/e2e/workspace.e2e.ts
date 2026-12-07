@@ -133,6 +133,13 @@ async function main(): Promise<void> {
     await page.getByRole('button', { name: 'History', exact: true }).click()
     await page.getByRole('button', { name: 'Workspace', exact: true }).click()
     check((await page.getByLabel('Product name or SKU').inputValue()) === 'Lungwort-351', 'a filled form is kept when you visit another page')
+    // The built-in test generation.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Test generation' }).first().click()
+    await page.getByRole('button', { name: 'Make the test image' }).click()
+    await page.getByText(/Made one image in/).waitFor({ timeout: 30_000 })
+    check((await page.getByAltText('The image the engine made').count()) === 1, 'Test generation shows the picture the engine made')
+    await rig.shot('ws-07-test-generation')
     check(rig.errors.length === 0, `no errors in the page console (${rig.errors.join(' | ')})`)
     console.log('WORKSPACE E2E PASSED')
   } catch (error) {

@@ -1,6 +1,7 @@
 // The complete list of calls between the interface and the backend.
 // Keep this file free of Electron or Node imports.
 import type {
+  EngineKind,
   AppInfo,
   CloudTestResult,
   DownloadItem,
@@ -23,7 +24,8 @@ import type {
   JobRequest,
   JobPreview,
   JobView,
-  JobListItem
+  JobListItem,
+  TestGenerateResult
 } from './types.ts'
 import type { RuntimeBackendDef } from './catalog.ts'
 
@@ -53,6 +55,7 @@ export interface Channels {
   'engine:status': { req: void; res: EngineStatus }
   'engine:start': { req: void; res: EngineStatus }
   'engine:stop': { req: void; res: EngineStatus }
+  'engine:testGenerate': { req: { engine: EngineKind }; res: TestGenerateResult }
   'engine:logs': { req: void; res: string[] }
   'dialog:pickFolder': { req: { title?: string; defaultPath?: string }; res: string | null }
   'dialog:pickFile': { req: { title?: string; extensions?: string[] }; res: string | null }

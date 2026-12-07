@@ -14,13 +14,11 @@ import { LocalEngine } from './engine/localEngine.ts'
 import { Library } from './services/library.ts'
 import { JobService } from './services/jobs.ts'
 import { JobRunner } from './services/runner.ts'
-import { describeEngine } from './services/engines.ts'
-import { createCloudProvider, createLocalProvider } from './providers/index.ts'
-import { ProviderError } from './providers/types.ts'
-import type { CloudProvider } from '../shared/types.ts'
+import { createResolver } from './services/providerResolver.ts'
 import { openDb } from './db/db.ts'
 import { freeDiskGb } from './services/hardware.ts'
-import { registerIpc, startLocalEngine, type Services } from './ipc.ts'
+import { registerIpc, type Services } from './ipc.ts'
+import { startLocalEngine } from './engine/launch.ts'
 
 const APP_ID = 'com.hatil.productreimagine'
 const isDev = !app.isPackaged
@@ -92,31 +90,13 @@ async function buildServices(): Promise<Services> {
   jobs.recoverInterrupted()
   const engine = new LocalEngine()
   const svc = { paths, settings, vault, downloads, models, runtime, engine, library, jobs, modelsDir } as Services
+  const resolver = createResolver({ settings, models, runtime, engine, vault, probe: () => jobs.probe() })
+  svc.resolver = resolver
   const runner = new JobRunner({
     jobs,
     settings: () => settings.get(),
     onUpdate: (jobId) => svc.onJobUpdated?.(jobId),
-    getProvider: async (ctx) => {
-      const s = settings.get()
-      const probe = jobs.probe()
-      if (ctx.job.engine === 'cloud') {
-        const cloud = structuredClone(s.cloud)
-        cloud.provider = ctx.job.provider as CloudProvider
-        if (cloud.provider === 'custom') cloud.custom.model = ctx.job.model
-        else cloud[cloud.provider].model = ctx.job.model
-        const info = await describeEngine('cloud', { ...probe, settings: { ...s, cloud } })
-        const key = await vault.get(cloud.provider)
-        if (!key && cloud.provider !== 'custom') throw new ProviderError('auth', `No ${info.label.split(' · ')[0]} API key is saved. Add it in Settings, then Image engine.`)
-        return { provider: createCloudProvider(cloud, key), engine: info }
-      }
-      const info = await describeEngine('local', probe)
-      if (info.problems.length > 0) throw new ProviderError('bad-request', info.problems[0])
-      if (engine.status().state !== 'running') {
-        const st = await startLocalEngine(svc)
-        if (st.state !== 'running' || !st.baseUrl) throw new ProviderError('unknown', st.message)
-      }
-      return { provider: createLocalProvider(engine.status().baseUrl as string, engine.currentApiKey(), info.maxReferenceImages), engine: info }
-    }
+    getProvider: (ctx) => resolver.forJob(ctx.job, settings.get())
   })
   svc.runner = runner
   return svc

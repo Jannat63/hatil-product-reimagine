@@ -436,3 +436,12 @@ export interface JobListItem {
   engineLabel: string
   totalCostUsd: number
 }
+
+export interface TestGenerateResult {
+  ok: boolean
+  message: string
+  imageDataUrl: string | null
+  sampleDataUrl: string | null
+  ms: number | null
+  engineLabel: string
+}

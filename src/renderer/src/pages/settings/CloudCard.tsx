@@ -4,6 +4,7 @@ import { PROVIDERS, detectKey, providerInfo } from '../../../../shared/providers
 import { Badge, Banner, Btn, Card, Field } from '../../components/ui.tsx'
 import { errorText, invoke } from '../../lib/api.ts'
 import { useApp } from '../../lib/state.tsx'
+import { TestGenerate } from './TestGenerate.tsx'
 
 const QUALITY = ['auto', 'low', 'medium', 'high'] as const
 const SIZES = [
@@ -153,6 +154,8 @@ export function CloudCard(): React.JSX.Element {
 
       {error && <Banner tone="bad">{error}</Banner>}
       {result && <Banner tone={result.status === 'ok' ? 'ok' : result.status === 'limited' ? 'warn' : 'bad'}>{result.message}</Banner>}
+
+      <TestGenerate engine="cloud" disabled={!canTest || busy} />
 
       <div className="grid-2">
         <Field label="Model" hint={info.suggestedModels.length || result?.models.length ? 'Pick from the list or type a name.' : 'Type the model name your provider gave you.'}>

@@ -199,3 +199,9 @@ table.files td small { display: block; color: var(--muted); font-size: 12px; }
 .result-cap { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
 .result-cap strong { display: block; font-size: 13px; }
 .result-cap small { display: block; color: var(--muted); font-size: 12px; }
+
+.test-gen { display: grid; gap: 10px; }
+.test-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 640px; }
+.test-pair figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.test-pair img { width: 100%; display: block; }
+.test-pair figcaption { padding: 6px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
