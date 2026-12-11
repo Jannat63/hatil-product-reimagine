@@ -1,5 +1,5 @@
-appId: com.hatil.productreimagine
-productName: HATIL Product Reimagine
+appId: studio.reweave.app
+productName: Reweave
 directories:
   buildResources: build
   output: release
@@ -21,7 +21,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: HATIL Product Reimagine
-  artifactName: HATIL-Product-Reimagine-Setup-${version}.${ext}
+  shortcutName: Reweave
+  artifactName: Reweave-Setup-${version}.${ext}
 portable:
-  artifactName: HATIL-Product-Reimagine-Portable-${version}.${ext}
+  artifactName: Reweave-Portable-${version}.${ext}

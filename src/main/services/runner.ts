@@ -1,10 +1,11 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import type { Settings } from '../../shared/types.ts'
-import { outputName } from '../../shared/jobs.ts'
+import { extFor, outputName } from '../../shared/jobs.ts'
 import { buildPrompt, type RefRole } from '../../shared/prompts.ts'
 import type { EngineInfo } from './engines.ts'
-import { open, toJpeg } from './images.ts'
+import { encode, toJpeg, toMaster } from './images.ts'
+import { checkFidelity } from './fidelity.ts'
 import type { JobService, TaskContext } from './jobs.ts'
 import { ProviderError, type EditImage, type ImageProvider } from '../providers/types.ts'
 
@@ -18,6 +19,8 @@ export interface RunnerDeps {
   settings(): Settings
   getProvider(ctx: TaskContext, signal: AbortSignal): Promise<RunnerProvider>
   onUpdate(jobId: string): void
+  // Called once when the last waiting or running image of a job is done.
+  onJobFinished?(jobId: string): void
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   retryDelaysMs?: number[]
 }
@@ -83,11 +86,6 @@ async function uniquePath(dir: string, name: string): Promise<string> {
   let candidate = join(dir, name)
   for (let n = 2; await stat(candidate).then(() => true, () => false); n++) candidate = join(dir, `${stem}-${n}${ext}`)
   return candidate
-}
-
-// A finished picture is saved as a plain sRGB JPEG on white, ready for a website.
-async function finalize(image: Buffer): Promise<Buffer> {
-  return open(image).flatten({ background: '#ffffff' }).toColorspace('srgb').jpeg({ quality: 92 }).toBuffer()
 }
 
 export class JobRunner {
@@ -208,14 +206,26 @@ export class JobRunner {
         }
       }
 
-      const jpeg = await finalize(result.image)
+      // Keep a lossless master, then save the picture in the format, size and quality that were asked for.
+      const master = await toMaster(result.image)
+      const masterFile = this.d.jobs.masterPath(ctx.job.id, taskId)
+      await mkdir(dirname(masterFile), { recursive: true })
+      await writeFile(masterFile, master)
+      const encoded = await encode(master, ctx.job.output)
       const fabricLabel = ctx.fabric.label
       await mkdir(ctx.job.outputDir, { recursive: true })
-      const file = await uniquePath(ctx.job.outputDir, outputName(ctx.job.sku, fabricLabel, ctx.task.angle, ctx.task.version))
-      await writeFile(file, jpeg)
+      const file = await uniquePath(ctx.job.outputDir, outputName(ctx.job.sku, fabricLabel, ctx.task.angle, ctx.task.version, extFor(ctx.job.output.format)))
+      await writeFile(file, encoded)
       const settings = this.d.settings()
       const cost = result.costUsd ?? (engine.kind === 'cloud' ? settings.cloud.costPerImageUsd : 0)
-      this.d.jobs.setReady(taskId, { outputFile: file, costUsd: cost, usage: result.usage, prompt })
+      let fidelity = null
+      try {
+        const basePhoto = ctx.photos.find((p) => p.id === ctx.task.basePhotoId) ?? ctx.photos.find((p) => p.role === 'main')
+        if (basePhoto) fidelity = await checkFidelity({ output: master, base: (await toJpeg(basePhoto.file, 256, 85)).data, swatchAvg: ctx.fabric.avg, draft: ctx.task.draft })
+      } catch {
+        // the check is a bonus; a picture is never held back because of it
+      }
+      this.d.jobs.setReady(taskId, { outputFile: file, costUsd: cost, usage: result.usage, prompt, fidelity })
     } catch (error) {
       if (signal.aborted) {
         if (!this.shuttingDown) this.d.jobs.setCanceled(taskId)
@@ -230,6 +240,13 @@ export class JobRunner {
     } finally {
       this.active.delete(taskId)
       this.d.onUpdate(jobId)
+      if (!this.shuttingDown && this.d.onJobFinished) {
+        try {
+          if (this.d.jobs.get(jobId).finished && !this.active.size) this.d.onJobFinished(jobId)
+        } catch {
+          // the job may have been deleted
+        }
+      }
       this.pump()
     }
   }

@@ -1,15 +1,15 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type {
-  Angle, FidelityResult, JobFabricInput, JobListItem, JobPreview, JobRequest, JobView, PreviewTask, RetryKind, Settings, TaskStatus, TaskView
+  Angle, FidelityResult, JobFabricInput, JobListItem, JobPreview, JobRequest, JobView, ManifestRow, PreviewTask, OutputFormat, OutputSettings, RetryKind, Settings, TaskStatus, TaskView, UsageSummary
 } from '../../shared/types.ts'
 import { ANGLES } from '../../shared/types.ts'
-import { MAX_DETAIL_PHOTOS, MAX_FABRICS, MAX_PHOTOS, fileSafe, pickBase, uniqueLabels } from '../../shared/jobs.ts'
+import { MAX_DETAIL_PHOTOS, MAX_FABRICS, MAX_PHOTOS, extFor, fileSafe, pickBase, uniqueLabels } from '../../shared/jobs.ts'
 import { type Db, tx } from '../db/db.ts'
 import { describeEngine, type EngineInfo, type EngineProbe } from './engines.ts'
 import { inspectFile } from './inspect.ts'
-import { averageColor, toJpeg } from './images.ts'
+import { averageColor, encode, toJpeg } from './images.ts'
 import type { Library } from './library.ts'
 
 export interface JobDeps {
@@ -27,6 +27,7 @@ interface ResolvedFabric {
   path: string // a picture to read (library image or the chosen file)
   libraryId: string | null
   avg: [number, number, number] | null
+  inStock: boolean
 }
 
 export const newId = (): string => randomBytes(8).toString('hex')
@@ -58,10 +59,10 @@ export class JobService {
           errors.push('A fabric you chose is no longer in the library. Choose it again.')
           continue
         }
-        out.push({ input, label: f.code, path: await this.d.library.filePath(f.id, 'image'), libraryId: f.id, avg: f.avg })
+        out.push({ input, label: f.code, path: await this.d.library.filePath(f.id, 'image'), libraryId: f.id, avg: f.avg, inStock: f.inStock })
       } else {
         const label = fileSafe(basename(input.path, extname(input.path)), 'fabric')
-        out.push({ input, label, path: input.path, libraryId: null, avg: null })
+        out.push({ input, label, path: input.path, libraryId: null, avg: null, inStock: true })
       }
     }
     const labels = uniqueLabels(out.map((f) => f.label))
@@ -95,6 +96,8 @@ export class JobService {
 
     const { fabrics, errors: fabricErrors } = await this.resolveFabrics(req)
     errors.push(...fabricErrors)
+    const oos = fabrics.filter((f) => !f.inStock).map((f) => f.label)
+    if (oos.length > 0) warnings.push(`${oos.join(', ')} ${oos.length === 1 ? 'is' : 'are'} marked out of stock. Customers may not be able to order ${oos.length === 1 ? 'it' : 'them'}.`)
     for (const f of fabrics.filter((x) => x.input.kind === 'file')) {
       const info = await inspectFile(f.path)
       if (info.error) errors.push(`${f.label}: ${info.error}`)
@@ -152,6 +155,15 @@ export class JobService {
     }
   }
 
+  private cleanOutput(o: OutputSettings | undefined): OutputSettings {
+    const d = this.d.getSettings().output
+    const x = o ?? d
+    const format = (['webp', 'jpeg', 'png', 'avif'] as const).includes(x.format) ? x.format : d.format
+    const quality = Number.isFinite(x.quality) ? Math.min(100, Math.max(1, Math.round(x.quality))) : d.quality
+    const maxEdge = x.maxEdge !== null && x.maxEdge >= 256 && x.maxEdge <= 8192 ? Math.round(x.maxEdge) : null
+    return { format, quality, maxEdge }
+  }
+
   // ───────── creating a job ─────────
 
   async create(req: JobRequest): Promise<JobView> {
@@ -186,13 +198,14 @@ export class JobService {
         savedFabrics.push({ id: newId(), label: f.label, file, libraryId: f.libraryId, avg: f.avg ?? (await averageColor(out.data)), ord: i })
       }
 
+      const outFmt = this.cleanOutput(req.output)
       const mains = photos.filter((p) => p.role === 'main')
       const model = engine.kind === 'cloud' ? engine.model : ''
       const now = Date.now()
       tx(this.d.db, () => {
         this.d.db
-          .prepare('INSERT INTO jobs (id, sku, notes, texture, engine, engine_label, provider, model, size, quality, input_fidelity, output_dir, estimated_cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(id, req.sku.trim(), req.notes.trim(), req.texture, req.engine, engine.label, req.engine === 'cloud' ? settings.cloud.provider : '', model, settings.cloud.size, settings.cloud.quality, settings.cloud.inputFidelity, join(this.d.getOutputDir(), fileSafe(req.sku.trim(), 'product')), preview.estimatedCostUsd, now)
+          .prepare('INSERT INTO jobs (id, sku, notes, texture, engine, engine_label, provider, model, size, quality, input_fidelity, output_format, output_quality, output_max_edge, output_dir, estimated_cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id, req.sku.trim(), req.notes.trim(), req.texture, req.engine, engine.label, req.engine === 'cloud' ? settings.cloud.provider : '', model, settings.cloud.size, settings.cloud.quality, settings.cloud.inputFidelity, outFmt.format, outFmt.quality, outFmt.maxEdge, join(this.d.getOutputDir(), fileSafe(req.sku.trim(), 'product')), preview.estimatedCostUsd, now)
         const addPhoto = this.d.db.prepare('INSERT INTO job_photos (id, job_id, role, angle, file, original_name, ord) VALUES (?,?,?,?,?,?,?)')
         for (const p of photos) addPhoto.run(p.id, id, p.role, p.angle, p.file, p.name, p.ord)
         const addFabric = this.d.db.prepare('INSERT INTO job_fabrics (id, job_id, label, file, library_id, avg_r, avg_g, avg_b, ord) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -338,6 +351,64 @@ export class JobService {
     return this.get(jobId)
   }
 
+  // Every picture made into one output folder, from every batch, for the website team's manifest.
+  manifestRows(outputDir: string): ManifestRow[] {
+    const r = rows<Record<string, unknown>>(
+      this.d.db.prepare("SELECT t.output_file, t.angle, t.version, t.draft, t.status, t.cost_usd, t.created_at, t.note, f.label, j.sku, j.engine_label, j.model FROM tasks t JOIN jobs j ON j.id = t.job_id JOIN job_fabrics f ON f.id = t.fabric_id WHERE j.output_dir = ? AND t.output_file IS NOT NULL AND t.status = 'ready' ORDER BY j.created_at, f.ord, t.angle, t.version"),
+      outputDir
+    )
+    return r.map((x) => ({
+      file: basename(x['output_file'] as string),
+      sku: x['sku'] as string,
+      fabric: x['label'] as string,
+      angle: x['angle'] as Angle,
+      version: x['version'] as number,
+      draft: Boolean(x['draft']),
+      status: x['status'] as TaskStatus,
+      engine: x['engine_label'] as string,
+      model: x['model'] as string,
+      costUsd: (x['cost_usd'] as number | null) ?? null,
+      createdAt: x['created_at'] as number,
+      note: x['note'] as string
+    }))
+  }
+
+  usage(now = Date.now()): UsageSummary {
+    const d = new Date(now)
+    const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+    const q = (extra: string, ...p: number[]): { n: number; c: number } =>
+      this.d.db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS c FROM tasks WHERE status = 'ready' ${extra}`).get(...p) as { n: number; c: number }
+    const all = q('')
+    const month = q('AND finished_at >= ?', monthStart)
+    const jobs = (this.d.db.prepare('SELECT COUNT(*) AS n FROM jobs').get() as { n: number }).n
+    const r4 = (n: number): number => Math.round(n * 10000) / 10000
+    return { monthImages: month.n, monthCostUsd: r4(month.c), totalImages: all.n, totalCostUsd: r4(all.c), jobs }
+  }
+
+  // Where the lossless master of a finished picture is kept.
+  masterPath(jobId: string, taskId: string): string {
+    return join(this.d.jobsDir, jobId, 'masters', `${taskId}.png`)
+  }
+
+  // The picture as bytes, converted to another format when asked. Converting starts from the lossless master.
+  async renderImage(jobId: string, taskId: string, format?: OutputFormat): Promise<{ data: Buffer; fileName: string }> {
+    const file = this.taskOutputFile(jobId, taskId)
+    if (!file) throw new Error('This image has not been made yet.')
+    const out = this.jobOutput(jobId)
+    const current = basename(file)
+    if (!format || extFor(format) === extname(current).slice(1)) return { data: await readFile(file), fileName: current }
+    const master = this.masterPath(jobId, taskId)
+    const source = await stat(master).then(() => master, () => file)
+    const data = await encode(await readFile(source), { ...out, format })
+    return { data, fileName: current.replace(/\.[^.]+$/, `.${extFor(format)}`) }
+  }
+
+  jobOutput(jobId: string): OutputSettings {
+    const r = this.d.db.prepare('SELECT output_format, output_quality, output_max_edge FROM jobs WHERE id = ?').get(jobId) as { output_format: OutputSettings['format']; output_quality: number; output_max_edge: number | null } | undefined
+    if (!r) throw new Error('Unknown job.')
+    return { format: r.output_format, quality: r.output_quality, maxEdge: r.output_max_edge }
+  }
+
   outputDirOf(jobId: string): string | null {
     const r = this.d.db.prepare('SELECT output_dir FROM jobs WHERE id = ?').get(jobId) as { output_dir: string | null } | undefined
     return r?.output_dir ?? null
@@ -349,7 +420,8 @@ export class JobService {
     const t = this.d.db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as Record<string, unknown> | undefined
     if (!t) throw new Error('Unknown task.')
     const job = this.d.db.prepare('SELECT * FROM jobs WHERE id = ?').get(t['job_id'] as string) as Record<string, unknown>
-    const fabric = this.d.db.prepare('SELECT id, label, file FROM job_fabrics WHERE id = ?').get(t['fabric_id'] as string) as { id: string; label: string; file: string }
+    const fabricRow = this.d.db.prepare('SELECT id, label, file, avg_r, avg_g, avg_b FROM job_fabrics WHERE id = ?').get(t['fabric_id'] as string) as { id: string; label: string; file: string; avg_r: number | null; avg_g: number | null; avg_b: number | null }
+    const fabric = { id: fabricRow.id, label: fabricRow.label, file: fabricRow.file, avg: fabricRow.avg_r === null || fabricRow.avg_g === null || fabricRow.avg_b === null ? null : ([fabricRow.avg_r, fabricRow.avg_g, fabricRow.avg_b] as [number, number, number]) }
     const photos = rows<{ id: string; role: 'main' | 'detail'; angle: Angle | null; file: string; original_name: string; ord: number }>(
       this.d.db.prepare('SELECT id, role, angle, file, original_name, ord FROM job_photos WHERE job_id = ? ORDER BY ord'),
       t['job_id'] as string
@@ -378,7 +450,8 @@ export class JobService {
         size: job['size'] as string,
         quality: job['quality'] as string,
         inputFidelity: job['input_fidelity'] as string,
-        outputDir: job['output_dir'] as string
+        outputDir: job['output_dir'] as string,
+        output: { format: job['output_format'] as OutputSettings['format'], quality: job['output_quality'] as number, maxEdge: (job['output_max_edge'] as number | null) ?? null }
       },
       fabric,
       photos: photos.map((p) => ({ id: p.id, role: p.role, angle: p.angle, file: p.file, name: p.original_name }))
@@ -439,7 +512,7 @@ export class JobService {
 
 export interface TaskContext {
   task: { id: string; jobId: string; fabricId: string; angle: Angle; version: number; kind: TaskView['kind']; note: string; draft: boolean; basePhotoId: string | null; detailPhotoId: string | null }
-  job: { id: string; sku: string; notes: string; texture: JobView['texture']; engine: JobView['engine']; provider: string; model: string; size: string; quality: string; inputFidelity: string; outputDir: string }
-  fabric: { id: string; label: string; file: string }
+  job: { id: string; sku: string; notes: string; texture: JobView['texture']; engine: JobView['engine']; provider: string; model: string; size: string; quality: string; inputFidelity: string; outputDir: string; output: OutputSettings }
+  fabric: { id: string; label: string; file: string; avg: [number, number, number] | null }
   photos: { id: string; role: 'main' | 'detail'; angle: Angle | null; file: string; name: string }[]
 }

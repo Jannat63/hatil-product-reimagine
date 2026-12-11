@@ -5,6 +5,7 @@ import { Badge, Btn, type Tone } from '../../components/ui.tsx'
 import { invoke } from '../../lib/api.ts'
 import { ImageDialog } from './ImageDialog.tsx'
 import { RETRY_TITLES, RetryDialog } from './RetryDialog.tsx'
+import { ExportDialog } from './ExportDialog.tsx'
 
 const STATUS: Record<TaskView['status'], [string, Tone]> = {
   queued: ['Queued', 'neutral'],
@@ -25,7 +26,7 @@ export function TaskTile({ job, task, onOpen }: { job: JobView; task: TaskView; 
     <article className="result-tile" data-status={task.status}>
       {task.hasOutput ? (
         <button type="button" className="result-img" onClick={() => onOpen(task)} aria-label={`Open ${taskName(task)}`}>
-          <img src={`hatil://job/${job.id}/task/${task.id}?v=${task.finishedAt ?? 0}`} alt={`${job.sku} in ${task.fabricLabel}, ${angle?.name.toLowerCase()}`} />
+          <img src={`reweave://job/${job.id}/task/${task.id}?v=${task.finishedAt ?? 0}`} alt={`${job.sku} in ${task.fabricLabel}, ${angle?.name.toLowerCase()}`} />
           {task.draft && <span className="draft-tag">DRAFT</span>}
         </button>
       ) : (
@@ -56,6 +57,7 @@ export function TaskTile({ job, task, onOpen }: { job: JobView; task: TaskView; 
 export function BatchPanel({ job, onJob }: { job: JobView | null; onJob: (j: JobView) => void }): React.JSX.Element {
   const [open, setOpen] = useState<string | null>(null)
   const [retry, setRetry] = useState<Exclude<RetryKind, 'initial'> | null>(null)
+  const [exporting, setExporting] = useState(false)
   if (!job) {
     return (
       <div className="empty">
@@ -94,6 +96,7 @@ export function BatchPanel({ job, onJob }: { job: JobView | null; onJob: (j: Job
           <Btn kind="primary" onClick={() => void invoke('jobs:start', { id: job.id })}>Start waiting images</Btn>
         )}
         {ready > 0 && <Btn kind="quiet" onClick={() => void invoke('jobs:openFolder', { id: job.id })}>Open folder</Btn>}
+        {ready > 0 && <Btn onClick={() => setExporting(true)}>Export…</Btn>}
       </div>
       {failed > 0 && job.finished && (
         <div className="banner warn" role="status">{failed} image{failed === 1 ? '' : 's'} failed. Open the failed tiles for the reason, then press Try again.</div>
@@ -127,6 +130,7 @@ export function BatchPanel({ job, onJob }: { job: JobView | null; onJob: (j: Job
         </div>
       )}
       {openTask && <ImageDialog job={job} task={openTask} onSelect={(t) => setOpen(t.id)} onClose={() => setOpen(null)} />}
+      {exporting && <ExportDialog job={job} onClose={() => setExporting(false)} />}
       {retry && <RetryDialog job={job} kind={retry} onDone={onJob} onClose={() => setRetry(null)} />}
     </div>
   )

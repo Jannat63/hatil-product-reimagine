@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import type { OutputFormat } from '../../shared/types.ts'
 
 // Reads very large originals safely (no pixel limit) and never keeps them open.
 export function open(input: string | Buffer): ReturnType<typeof sharp> {
@@ -65,4 +66,32 @@ export async function averageColor(input: string | Buffer): Promise<[number, num
 
 export async function formatOf(input: string | Buffer): Promise<string | undefined> {
   return (await open(input).metadata()).format
+}
+
+// A lossless copy of what the engine returned: upright, on white, in sRGB. Every later conversion starts from this.
+export async function toMaster(input: Buffer): Promise<Buffer> {
+  return open(input).rotate().flatten({ background: '#ffffff' }).toColorspace('srgb').png({ compressionLevel: 6 }).toBuffer()
+}
+
+export interface EncodeOptions {
+  format: OutputFormat
+  quality: number
+  maxEdge: number | null
+}
+
+// Converts a picture to the format, quality and size the person asked for. Metadata is always removed.
+export async function encode(input: Buffer, o: EncodeOptions): Promise<Buffer> {
+  let img = open(input).rotate().flatten({ background: '#ffffff' }).toColorspace('srgb')
+  if (o.maxEdge) img = img.resize({ width: o.maxEdge, height: o.maxEdge, fit: 'inside', withoutEnlargement: true })
+  const q = Math.min(100, Math.max(1, Math.round(o.quality)))
+  switch (o.format) {
+    case 'webp':
+      return img.webp({ quality: q, effort: 4 }).toBuffer()
+    case 'jpeg':
+      return img.jpeg({ quality: q, mozjpeg: true }).toBuffer()
+    case 'png':
+      return img.png({ compressionLevel: 9 }).toBuffer()
+    case 'avif':
+      return img.avif({ quality: Math.min(q, 90), effort: 4 }).toBuffer()
+  }
 }

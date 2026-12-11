@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { JobView, TaskView } from '../../../../shared/types.ts'
+import type { JobView, OutputFormat, TaskView } from '../../../../shared/types.ts'
 import { ANGLES } from '../../../../shared/types.ts'
 import { Badge, Banner, Btn } from '../../components/ui.tsx'
+import { FORMATS } from '../../components/OutputControls.tsx'
 import { errorText, invoke } from '../../lib/api.ts'
 
 const LEVEL = { good: ['Matches well', 'ok'], check: ['Check this one', 'warn'], poor: ['Looks different', 'bad'], unknown: ['Not checked', 'neutral'] } as const
@@ -10,10 +11,11 @@ export function ImageDialog({ job, task, onSelect, onClose }: { job: JobView; ta
   const [saved, setSaved] = useState('')
   const [error, setError] = useState('')
   const [compare, setCompare] = useState(false)
+  const [format, setFormat] = useState<'same' | OutputFormat>('same')
   const angle = ANGLES.find((a) => a.code === task.angle)
   const versions = job.tasks.filter((t) => t.fabricId === task.fabricId && t.angle === task.angle && t.hasOutput)
   const basePhoto = job.photos.find((p) => p.id === task.basePhotoId)
-  const url = (t: TaskView): string => `hatil://job/${job.id}/task/${t.id}?v=${t.finishedAt ?? 0}`
+  const url = (t: TaskView): string => `reweave://job/${job.id}/task/${t.id}?v=${t.finishedAt ?? 0}`
   const fid = task.fidelity
   const level = fid ? LEVEL[fid.level] : null
 
@@ -38,8 +40,8 @@ export function ImageDialog({ job, task, onSelect, onClose }: { job: JobView; ta
 
         {compare ? (
           <div className="compare">
-            <figure>{basePhoto && <img src={`hatil://job/${job.id}/photo/${basePhoto.id}`} alt="The original product photo" />}<figcaption>Original photo</figcaption></figure>
-            <figure><img src={`hatil://job/${job.id}/fabric/${task.fabricId}`} alt={`Swatch ${task.fabricLabel}`} /><figcaption>Swatch {task.fabricLabel}</figcaption></figure>
+            <figure>{basePhoto && <img src={`reweave://job/${job.id}/photo/${basePhoto.id}`} alt="The original product photo" />}<figcaption>Original photo</figcaption></figure>
+            <figure><img src={`reweave://job/${job.id}/fabric/${task.fabricId}`} alt={`Swatch ${task.fabricLabel}`} /><figcaption>Swatch {task.fabricLabel}</figcaption></figure>
             <figure><img src={url(task)} alt="The result" /><figcaption>Result</figcaption></figure>
           </div>
         ) : (
@@ -59,7 +61,13 @@ export function ImageDialog({ job, task, onSelect, onClose }: { job: JobView; ta
         {task.note && <p className="muted small">Change requested: {task.note}</p>}
 
         <div className="row wrap">
-          <Btn kind="primary" onClick={() => void invoke('jobs:saveImage', { jobId: job.id, taskId: task.id }).then((p) => setSaved(p ? `Saved to ${p}` : ''), (e: unknown) => setError(errorText(e)))}>Save a copy…</Btn>
+          <select className="inline-select" aria-label="Save as" value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+            <option value="same">Same format</option>
+            {FORMATS.map((f) => (
+              <option key={f.id} value={f.id}>{f.label}</option>
+            ))}
+          </select>
+          <Btn kind="primary" onClick={() => void invoke('jobs:saveImage', { jobId: job.id, taskId: task.id, format: format === 'same' ? undefined : format }).then((p) => setSaved(p ? `Saved to ${p}` : ''), (e: unknown) => setError(errorText(e)))}>Save a copy…</Btn>
           <Btn onClick={() => setCompare((v) => !v)} aria-pressed={compare}>{compare ? 'Show result only' : 'Compare with photo and swatch'}</Btn>
           <Btn kind="quiet" onClick={() => void invoke('jobs:openFolder', { id: job.id })}>Open folder</Btn>
         </div>

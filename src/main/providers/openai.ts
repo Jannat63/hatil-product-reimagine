@@ -40,7 +40,7 @@ export class OpenAICompatible implements ImageProvider {
   }
 
   private headers(): Record<string, string> {
-    const h: Record<string, string> = { 'User-Agent': 'HATIL-Product-Reimagine' }
+    const h: Record<string, string> = { 'User-Agent': 'Reweave' }
     if (this.apiKey) h['Authorization'] = `Bearer ${this.apiKey}`
     return h
   }

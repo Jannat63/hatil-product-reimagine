@@ -16,6 +16,9 @@ const MIGRATIONS: string[] = [
     size TEXT NOT NULL,
     quality TEXT NOT NULL,
     input_fidelity TEXT NOT NULL DEFAULT 'auto',
+    output_format TEXT NOT NULL DEFAULT 'webp',
+    output_quality INTEGER NOT NULL DEFAULT 85,
+    output_max_edge INTEGER,
     output_dir TEXT,
     estimated_cost_usd REAL,
     created_at INTEGER NOT NULL

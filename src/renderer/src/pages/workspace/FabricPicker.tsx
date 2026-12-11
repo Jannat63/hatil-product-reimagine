@@ -81,7 +81,7 @@ export function FabricPicker({ selected, max = MAX_FABRICS, onClose, onChange }:
             const on = selected.includes(f.id)
             return (
               <button key={f.id} type="button" className={`swatch ${on ? 'on' : ''} ${full && !on ? 'dim' : ''}`} aria-pressed={on} aria-label={`${f.code}${on ? ', selected' : ''}`} onClick={() => toggle(f.id)}>
-                <img src={`hatil://fabric/${f.id}/thumb`} alt="" loading="lazy" />
+                <img src={`reweave://fabric/${f.id}/thumb`} alt="" loading="lazy" />
                 {on && <span className="tick" aria-hidden="true">✓</span>}
                 <span className="swatch-name">{f.code}</span>
               </button>

@@ -39,7 +39,7 @@ test('file names are safe and unique', () => {
 })
 
 async function rig(over: { settings?: (s: Settings) => void; keys?: string[]; runtime?: boolean } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'hatil-job-'))
+  const root = await mkdtemp(join(tmpdir(), 'rw-job-'))
   const src = join(root, 'src')
   await mkdir(src)
   const settings = defaultSettings()

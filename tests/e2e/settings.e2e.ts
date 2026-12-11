@@ -33,7 +33,7 @@ function check(cond: unknown, msg: string): void {
 
 async function main(): Promise<void> {
   await mkdir(SHOTS, { recursive: true })
-  const work = await mkdtemp(join(tmpdir(), 'hatil-e2e-'))
+  const work = await mkdtemp(join(tmpdir(), 'rw-e2e-'))
 
   // Stand-in "OpenAI compatible" server for the Custom provider.
   const custom = createServer((req, res) => {
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   const app = await electron.launch({
     executablePath: resolve('node_modules/electron/dist/electron'),
     args: ['.', '--no-sandbox', '--disable-gpu'],
-    env: { ...process.env, HATIL_E2E: '1', HATIL_USER_DATA: join(work, 'data'), HATIL_HF_BASE_URL: hub.baseUrl, HATIL_GITHUB_API_URL: hub.baseUrl }
+    env: { ...process.env, REWEAVE_E2E: '1', REWEAVE_USER_DATA: join(work, 'data'), REWEAVE_HF_BASE_URL: hub.baseUrl, REWEAVE_GITHUB_API_URL: hub.baseUrl }
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
     await shot('03-detect')
 
     // Local models
-    await page.getByRole('tab', { name: 'Local models' }).click()
+    await page.getByRole('button', { name: 'Local models' }).click()
     await page.getByRole('heading', { name: 'This computer' }).waitFor()
     await page.getByText('Checksum').first().waitFor()
     await shot('04-local-top')

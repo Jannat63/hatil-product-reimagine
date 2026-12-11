@@ -26,7 +26,10 @@ import type {
   JobView,
   JobListItem,
   TestGenerateResult,
-  RetryKind
+  RetryKind,
+  UsageSummary,
+  OutputFormat,
+  SyncStatus
 } from './types.ts'
 import type { RuntimeBackendDef } from './catalog.ts'
 
@@ -65,6 +68,7 @@ export interface Channels {
   'library:import': { req: { paths: string[]; replace?: boolean }; res: LibraryImportResult[] }
   'library:remove': { req: { id: string }; res: void }
   'library:rename': { req: { id: string; code: string }; res: void }
+  'library:setStock': { req: { ids: string[]; inStock: boolean }; res: void }
   'library:touch': { req: { ids: string[] }; res: void }
   'files:inspect': { req: { paths: string[] }; res: FileInfo[] }
   'jobs:preview': { req: JobRequest; res: JobPreview }
@@ -73,8 +77,14 @@ export interface Channels {
   'jobs:list': { req: void; res: JobListItem[] }
   'jobs:delete': { req: { id: string }; res: void }
   'jobs:retry': { req: { jobId: string; kind: RetryKind; taskIds: string[]; note: string; detailPath?: string }; res: JobView }
-  'jobs:saveImage': { req: { jobId: string; taskId: string }; res: string | null }
+  'jobs:saveImage': { req: { jobId: string; taskId: string; format?: OutputFormat }; res: string | null }
   'jobs:openFolder': { req: { id: string }; res: string }
+  'jobs:usage': { req: void; res: UsageSummary }
+  'jobs:exportZip': { req: { id: string; allVersions: boolean; format?: OutputFormat }; res: string | null }
+  'jobs:exportCsv': { req: { id: string }; res: string | null }
+  'sync:status': { req: void; res: SyncStatus }
+  'sync:syncNow': { req: void; res: SyncStatus }
+  'sync:test': { req: { url: string; token?: string }; res: { ok: boolean; message: string } }
   'jobs:start': { req: { id: string }; res: void }
   'jobs:cancel': { req: { id: string }; res: void }
   'shell:openPath': { req: { path: string }; res: string }
@@ -88,6 +98,7 @@ export interface Events {
   'library:progress': LibraryImportProgress
   'library:changed': undefined
   'jobs:updated': JobView
+  'sync:status': SyncStatus
 }
 
 export type Envelope<T> = { ok: true; data: T } | { ok: false; error: string }

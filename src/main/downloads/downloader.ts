@@ -42,7 +42,7 @@ export interface DownloadOptions {
   retryDelayMs?: number
 }
 
-const USER_AGENT = 'HATIL-Product-Reimagine'
+const USER_AGENT = 'Reweave'
 
 async function sizeOf(path: string): Promise<number | null> {
   try {

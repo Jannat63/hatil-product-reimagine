@@ -1,4 +1,4 @@
-import type { Angle } from './types.ts'
+import type { Angle, OutputFormat } from './types.ts'
 
 export const MAX_PHOTOS = 5
 export const MAX_FABRICS = 8
@@ -42,6 +42,8 @@ export function fileSafe(text: string, fallback = 'item'): string {
   const cleaned = text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').replace(/[. ]+$/g, '').trim().slice(0, 80)
   return cleaned || fallback
 }
+
+export const extFor = (format: OutputFormat): string => (format === 'jpeg' ? 'jpg' : format)
 
 export function outputName(sku: string, fabric: string, angle: Angle, version: number, ext = 'jpg'): string {
   return `${fileSafe(sku, 'product')}_${fileSafe(fabric, 'fabric')}_${angle}${version > 1 ? `_v${version}` : ''}.${ext}`

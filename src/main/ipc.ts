@@ -1,7 +1,8 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, stat } from 'node:fs/promises'
-import { basename, dirname, resolve, sep } from 'node:path'
+import { userInfo } from 'node:os'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { basename, join, resolve, sep } from 'node:path'
 import type { Channels, Envelope, Events } from '../shared/ipc.ts'
 import type { AppInfo, CloudProvider, SecretName } from '../shared/types.ts'
 import { MODEL_PACKS, PINNED_RUNTIME_TAG, RUNTIME_BACKENDS, findVariant, recommend } from '../shared/catalog.ts'
@@ -22,6 +23,8 @@ import type { JobService } from './services/jobs.ts'
 import type { JobRunner } from './services/runner.ts'
 import type { createResolver } from './services/providerResolver.ts'
 import { runSelfTest } from './services/selftest.ts'
+import { manifestCsv, writeZip, zipName } from './services/export.ts'
+import { testServer, type SyncService } from './services/sync.ts'
 import { inspectFile } from './services/inspect.ts'
 import { OpenAICompatible } from './providers/openai.ts'
 
@@ -36,9 +39,11 @@ export interface Services {
   library: Library
   jobs: JobService
   runner: JobRunner
+  sync: SyncService
   resolver: ReturnType<typeof createResolver>
   // Set by registerIpc: tells the window that a job changed.
   onJobUpdated?: (jobId: string) => void
+  onSyncStatus?: (s: import('../shared/types.ts').SyncStatus) => void
   modelsDir(): string
 }
 
@@ -68,6 +73,16 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   s.engine.onStatus((st) => send('engine:status', st))
   s.settings.onChange((st) => send('settings:changed', st))
 
+  // Other people may change the shared library at any time, so look for changes every few seconds.
+  let libraryVersion: string | null = null
+  const watch = setInterval(() => {
+    void s.library.list().then((l) => {
+      if (libraryVersion !== null && l.version !== libraryVersion) send('library:changed', undefined)
+      libraryVersion = l.version
+    }, () => undefined)
+  }, 4000)
+  watch.unref()
+
   const handle = <K extends keyof Channels>(channel: K, fn: (req: Channels[K]['req']) => Promise<Channels[K]['res']> | Channels[K]['res']): void => {
     ipcMain.handle(channel, async (event: IpcMainInvokeEvent, req: Channels[K]['req']): Promise<Envelope<Channels[K]['res']>> => {
       const win = getWindow()
@@ -91,8 +106,20 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   handle('settings:update', (patch) => s.settings.update(patch))
 
   handle('keys:status', () => s.vault.statuses())
-  handle('keys:save', ({ name, value }) => s.vault.save(name, value))
-  handle('keys:remove', ({ name }) => s.vault.remove(name))
+  handle('keys:save', async ({ name, value }) => {
+    const r = await s.vault.save(name, value)
+    if (name === 'team') void s.sync.configure()
+    return r
+  })
+  handle('keys:remove', async ({ name }) => {
+    const r = await s.vault.remove(name)
+    if (name === 'team') void s.sync.configure()
+    return r
+  })
+  s.onSyncStatus = (st) => send('sync:status', st)
+  handle('sync:status', () => s.sync.getStatus())
+  handle('sync:syncNow', () => s.sync.syncNow())
+  handle('sync:test', async ({ url, token }) => testServer(url, token ?? (await s.vault.get('team')) ?? undefined))
   handle('cloud:test', async () => {
     const cloud = s.settings.get().cloud
     const key = await s.vault.get(secretFor(cloud.provider))
@@ -184,6 +211,12 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     await s.library.rename(id, code)
     send('library:changed', undefined)
   })
+  handle('library:setStock', async ({ ids, inStock }) => {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 2000 || ids.some((i) => typeof i !== 'string')) throw new Error('Choose at least one fabric.')
+    const name = s.settings.get().team.displayName || userInfo().username
+    await s.library.setStock(ids, inStock, name)
+    send('library:changed', undefined)
+  })
   handle('library:touch', ({ ids }) => s.library.touch(ids))
 
   handle('files:inspect', async ({ paths }) => {
@@ -218,13 +251,13 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     s.runner.start(jobId)
     return s.jobs.get(job.id)
   })
-  handle('jobs:saveImage', async ({ jobId, taskId }) => {
-    const file = s.jobs.taskOutputFile(jobId, taskId)
-    if (!file) throw new Error('This image has not been made yet.')
+  handle('jobs:saveImage', async ({ jobId, taskId, format }) => {
+    const { data, fileName } = await s.jobs.renderImage(jobId, taskId, format)
     const win = getWindow()
-    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save image', defaultPath: basename(file), filters: [{ name: 'JPEG picture', extensions: ['jpg'] }] })
+    const ext = fileName.split('.').pop() ?? 'jpg'
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save a copy', defaultPath: fileName, filters: [{ name: `${ext.toUpperCase()} picture`, extensions: [ext] }] })
     if (r.canceled || !r.filePath) return null
-    await copyFile(file, r.filePath)
+    await writeFile(r.filePath, data)
     return r.filePath
   })
   handle('jobs:openFolder', async ({ id }) => {
@@ -232,6 +265,37 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     if (!dir) return 'This batch has no output folder.'
     await mkdir(dir, { recursive: true })
     return shell.openPath(dir)
+  })
+  handle('jobs:usage', () => s.jobs.usage())
+  handle('jobs:exportCsv', async ({ id }) => {
+    const dir = s.jobs.outputDirOf(id)
+    if (!dir) throw new Error('This batch has no output folder.')
+    const rows = s.jobs.manifestRows(dir)
+    const win = getWindow()
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save the list of images', defaultPath: join(dir, 'manifest.csv'), filters: [{ name: 'CSV (opens in Excel)', extensions: ['csv'] }] })
+    if (r.canceled || !r.filePath) return null
+    await writeFile(r.filePath, manifestCsv(rows), 'utf8')
+    return r.filePath
+  })
+  handle('jobs:exportZip', async ({ id, allVersions, format }) => {
+    const job = s.jobs.get(id)
+    const win = getWindow()
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save all images as a ZIP', defaultPath: zipName(job.sku), filters: [{ name: 'ZIP file', extensions: ['zip'] }] })
+    if (r.canceled || !r.filePath) return null
+    const wanted = job.tasks.filter((t) => t.status === 'ready' && t.hasOutput)
+    const chosen = allVersions ? wanted : wanted.filter((t) => !wanted.some((o) => o.fabricId === t.fabricId && o.angle === t.angle && o.version > t.version))
+    const entries: { name: string; data: Buffer }[] = []
+    for (const t of chosen) {
+      const { data, fileName } = await s.jobs.renderImage(id, t.id, format)
+      entries.push({ name: fileName, data })
+    }
+    if (entries.length === 0) throw new Error('There are no finished images to export yet.')
+    const dir = s.jobs.outputDirOf(id)
+    const rows = (dir ? s.jobs.manifestRows(dir) : [])
+      .map((m) => ({ ...m, file: format ? m.file.replace(/\.[^.]+$/, `.${format === 'jpeg' ? 'jpg' : format}`) : m.file }))
+      .filter((m) => entries.some((e) => e.name === m.file))
+    await writeZip(r.filePath, entries, [{ name: 'manifest.csv', data: Buffer.from(manifestCsv(rows), 'utf8') }])
+    return r.filePath
   })
   handle('jobs:start', ({ id }) => s.runner.start(id))
   handle('jobs:cancel', ({ id }) => s.runner.cancel(id))

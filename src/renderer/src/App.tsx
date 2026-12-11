@@ -1,18 +1,22 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { History, Palette, Settings as SettingsIcon, Sparkles } from 'lucide-react'
 import { providerInfo } from '../../shared/providers.ts'
+import { BRAND } from '../../shared/brand.ts'
+import { Logo } from './components/Logo.tsx'
 import { AppProvider, useApp } from './lib/state.tsx'
+import HistoryPage from './pages/HistoryPage.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
-import WorkspacePage from './pages/workspace/WorkspacePage.tsx'
-import Placeholder from './pages/Placeholder.tsx'
 import SettingsPage from './pages/settings/SettingsPage.tsx'
+import WorkspacePage from './pages/workspace/WorkspacePage.tsx'
 
 type Page = 'workspace' | 'library' | 'history' | 'settings'
 
-const NAV: { id: Page; label: string }[] = [
-  { id: 'workspace', label: 'Workspace' },
-  { id: 'library', label: 'Fabric library' },
-  { id: 'history', label: 'History' },
-  { id: 'settings', label: 'Settings' }
+// "label" is what you see under the icon; "name" is the full name read out by screen readers.
+const NAV = [
+  { id: 'workspace' as const, label: 'Studio', name: 'Workspace', icon: Sparkles },
+  { id: 'library' as const, label: 'Fabrics', name: 'Fabric library', icon: Palette },
+  { id: 'history' as const, label: 'History', name: 'History', icon: History },
+  { id: 'settings' as const, label: 'Settings', name: 'Settings', icon: SettingsIcon }
 ]
 
 function EngineBadge(): React.JSX.Element {
@@ -26,33 +30,36 @@ function EngineBadge(): React.JSX.Element {
 }
 
 function Shell(): React.JSX.Element {
+  const { settings } = useApp()
   const [page, setPage] = useState<Page>('workspace')
+  useEffect(() => {
+    document.documentElement.dataset['theme'] = settings.ui.theme
+  }, [settings.ui.theme])
   return (
     <div className="shell">
-      <aside className="rail">
-        <div className="brand">
-          <div className="wordmark">HATIL</div>
-          <div className="brand-sub">Product Reimagine</div>
-        </div>
-        <p className="eyebrow">WORKSPACE</p>
-        <nav aria-label="Main">
+      <aside className="rail" aria-label="Main">
+        <Logo size={44} />
+        <nav style={{ display: 'grid', gap: 4 }}>
           {NAV.map((n) => (
-            <button key={n.id} type="button" className={`nav ${page === n.id ? 'active' : ''}`} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}>
-              {n.label}
+            <button key={n.id} type="button" className={`nav ${page === n.id ? 'active' : ''}`} aria-label={n.name} aria-current={page === n.id ? 'page' : undefined} onClick={() => setPage(n.id)}>
+              <n.icon size={22} strokeWidth={1.9} aria-hidden="true" />
+              <span aria-hidden="true">{n.label}</span>
             </button>
           ))}
         </nav>
+        <span className="rail-spacer" />
+        <span className="rail-foot">{BRAND.name}</span>
       </aside>
       <main className="main">
         <header className="topbar">
-          <span className="crumb">Product imaging / {NAV.find((n) => n.id === page)?.label}</span>
+          <span className="crumb">{BRAND.tagline}</span>
           <EngineBadge />
         </header>
         <div className="content">
           {/* Every page stays mounted so a half-filled job is not lost when you look at Settings. */}
           <div hidden={page !== 'workspace'}><WorkspacePage /></div>
           <div hidden={page !== 'library'}><LibraryPage /></div>
-          <div hidden={page !== 'history'}><Placeholder title="History" phase={6} text="Reopen past batches, export images, and see usage." /></div>
+          <div hidden={page !== 'history'}><HistoryPage /></div>
           <div hidden={page !== 'settings'}><SettingsPage /></div>
         </div>
       </main>

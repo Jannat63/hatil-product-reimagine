@@ -1,17 +1,22 @@
 import { useState } from 'react'
-import { Card, Tabs } from '../../components/ui.tsx'
+import { Cloud, HardDrive, Info, Sliders, Users } from 'lucide-react'
+import { BRAND } from '../../../../shared/brand.ts'
+import { Card } from '../../components/ui.tsx'
+import { PageHeader } from '../../components/PageHeader.tsx'
 import { invoke, useAsync } from '../../lib/api.ts'
 import { EngineTab } from './EngineTab.tsx'
 import { LocalModelsTab } from './LocalModels.tsx'
 import { StorageTab } from './StorageTab.tsx'
+import { TeamTab } from './TeamTab.tsx'
 
-type Tab = 'engine' | 'local' | 'storage' | 'about'
+type Tab = 'engine' | 'local' | 'storage' | 'team' | 'about'
 
 function AboutTab(): React.JSX.Element {
   const info = useAsync(() => invoke('app:info', undefined), 'info')
   const d = info.data
   return (
-    <Card title="About" eyebrow="HATIL PRODUCT REIMAGINE">
+    <Card title={BRAND.name} eyebrow="ABOUT">
+      <p className="muted">{BRAND.description}</p>
       {d && (
         <dl className="facts">
           <div><dt>Version</dt><dd>{d.version}</dd></div>
@@ -26,25 +31,36 @@ function AboutTab(): React.JSX.Element {
   )
 }
 
+const TABS: { id: Tab; label: string; icon: typeof Cloud }[] = [
+  { id: 'engine', label: 'Image engine', icon: Cloud },
+  { id: 'local', label: 'Local models', icon: HardDrive },
+  { id: 'storage', label: 'Output & storage', icon: Sliders },
+  { id: 'team', label: 'Team sharing', icon: Users },
+  { id: 'about', label: 'About', icon: Info }
+]
+
 export default function SettingsPage(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('engine')
   return (
     <div className="page">
-      <h1>Settings</h1>
-      <Tabs
-        tabs={[
-          { id: 'engine', label: 'Image engine' },
-          { id: 'local', label: 'Local models' },
-          { id: 'storage', label: 'Storage & defaults' },
-          { id: 'about', label: 'About' }
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-      {tab === 'engine' && <EngineTab onGoLocal={() => setTab('local')} />}
-      {tab === 'local' && <LocalModelsTab />}
-      {tab === 'storage' && <StorageTab />}
-      {tab === 'about' && <AboutTab />}
+      <PageHeader title="Settings" subtitle="Choose how images are made, where they go, and how they are saved." />
+      <div className="settings-layout">
+        <nav className="subnav" aria-label="Settings sections">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" className={tab === t.id ? 'active' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+              <t.icon size={18} strokeWidth={1.9} aria-hidden="true" />
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <div>
+          {tab === 'engine' && <EngineTab onGoLocal={() => setTab('local')} />}
+          {tab === 'local' && <LocalModelsTab />}
+          {tab === 'storage' && <StorageTab />}
+          {tab === 'team' && <TeamTab />}
+          {tab === 'about' && <AboutTab />}
+        </div>
+      </div>
     </div>
   )
 }

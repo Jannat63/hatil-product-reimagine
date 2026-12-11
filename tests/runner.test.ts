@@ -49,12 +49,13 @@ class FakeProvider implements ImageProvider {
   }
 }
 
-async function rig(opts: { concurrency?: number; maxRef?: number; cost?: number | null } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'hatil-run-'))
+async function rig(opts: { concurrency?: number; maxRef?: number; cost?: number | null; format?: 'webp' | 'jpeg' | 'png' | 'avif' } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'rw-run-'))
   const src = join(root, 'src')
   await mkdir(src)
   const settings: Settings = defaultSettings()
   settings.cloud.openai.model = 'gpt-image-1'
+  settings.output.format = opts.format ?? 'jpeg'
   settings.generation.concurrency = opts.concurrency ?? 1
   settings.cloud.costPerImageUsd = opts.cost === undefined ? 0.04 : opts.cost
   const library = new Library(() => join(root, 'library'), join(root, 'recent.json'))

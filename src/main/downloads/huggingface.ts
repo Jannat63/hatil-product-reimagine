@@ -53,7 +53,7 @@ export class HuggingFaceClient {
 
   private async get(url: string): Promise<Response> {
     const token = await this.tokenProvider()
-    const headers: Record<string, string> = { 'User-Agent': 'HATIL-Product-Reimagine', Accept: 'application/json' }
+    const headers: Record<string, string> = { 'User-Agent': 'Reweave', Accept: 'application/json' }
     if (token) headers['Authorization'] = `Bearer ${token}`
     let res: Response
     try {
