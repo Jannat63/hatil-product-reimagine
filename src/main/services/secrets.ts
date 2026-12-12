@@ -15,7 +15,7 @@ interface StoredSecret {
 
 type SecretFile = Partial<Record<SecretName, StoredSecret>>
 
-const NAMES: SecretName[] = ['openai', 'gemini', 'bfl', 'custom', 'huggingface']
+const NAMES: SecretName[] = ['openai', 'gemini', 'bfl', 'custom', 'huggingface', 'team']
 
 // Keys are only ever stored encrypted. If the system cannot encrypt, saving is refused.
 export class SecretVault {
@@ -47,7 +47,8 @@ export class SecretVault {
       gemini: this.statusOf('gemini'),
       bfl: this.statusOf('bfl'),
       custom: this.statusOf('custom'),
-      huggingface: this.statusOf('huggingface')
+      huggingface: this.statusOf('huggingface'),
+      team: this.statusOf('team')
     }
   }
 

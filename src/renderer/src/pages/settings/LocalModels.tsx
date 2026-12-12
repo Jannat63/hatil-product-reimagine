@@ -188,7 +188,7 @@ export function LocalModelsTab(): React.JSX.Element {
   return (
     <div className="stack">
       <Banner tone="info">
-        A free local model runs entirely on this computer, with no per-image cost and no internet needed after the downloads. It needs a capable graphics card. Image quality for fabric changes should be tested on real HATIL photos before relying on it.
+        A free local model runs entirely on this computer, with no per-image cost and no internet needed after the downloads. It needs a capable graphics card. Image quality for fabric changes should be tested on your own product photos before relying on it.
       </Banner>
       <HardwareCard onRecommend={(backend, variantId) => setRec({ backend, variantId })} />
       <RuntimeCard recommended={rec?.backend ?? null} />

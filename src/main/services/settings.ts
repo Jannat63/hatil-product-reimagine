@@ -32,7 +32,10 @@ export function defaultSettings(): Settings {
       custom: { diffusionModel: '', llm: '', llmVision: '', vae: '' }
     },
     storage: { modelsDir: null, outputDir: null, libraryDir: null },
-    generation: { concurrency: 1, texture: 'soft' }
+    generation: { concurrency: 1, texture: 'soft' },
+    output: { format: 'webp', quality: 85, maxEdge: null },
+    ui: { theme: 'system' },
+    team: { displayName: '', mode: 'off', serverUrl: '' }
   }
 }
 
@@ -70,6 +73,13 @@ export function validate(s: Settings): Settings {
   if (!['cloud', 'local'].includes(s.engine)) s.engine = 'cloud'
   if (!['pack', 'custom', 'external'].includes(s.local.source)) s.local.source = 'pack'
   if (!['soft', 'natural', 'detailed'].includes(s.generation.texture)) s.generation.texture = 'soft'
+  if (!['webp', 'jpeg', 'png', 'avif'].includes(s.output.format)) s.output.format = 'webp'
+  s.output.quality = Number.isFinite(s.output.quality) ? Math.min(100, Math.max(1, Math.round(s.output.quality))) : 85
+  if (s.output.maxEdge !== null && !(s.output.maxEdge >= 256 && s.output.maxEdge <= 8192)) s.output.maxEdge = null
+  if (!['system', 'light', 'dark'].includes(s.ui.theme)) s.ui.theme = 'system'
+  s.team.displayName = s.team.displayName.trim().slice(0, 40)
+  s.team.serverUrl = s.team.serverUrl.trim().replace(/\/+$/, '')
+  if (!['off', 'server'].includes(s.team.mode)) s.team.mode = 'off'
   if (!['openai', 'gemini', 'bfl', 'custom'].includes(s.cloud.provider)) s.cloud.provider = 'openai'
   s.cloud.custom.baseUrl = s.cloud.custom.baseUrl.trim().replace(/\/+$/, '')
   s.local.externalUrl = s.local.externalUrl.trim().replace(/\/+$/, '')

@@ -34,7 +34,7 @@ export class BflProvider implements ImageProvider {
   }
 
   private headers(): Record<string, string> {
-    return { 'x-key': this.apiKey ?? '', 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'HATIL-Product-Reimagine' }
+    return { 'x-key': this.apiKey ?? '', 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'Reweave' }
   }
 
   async test(): Promise<CloudTestResult> {

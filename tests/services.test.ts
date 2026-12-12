@@ -14,7 +14,7 @@ import { startMockHub, type HubRepo } from './helpers/mockHub.ts'
 
 const exists = (p: string): Promise<boolean> => stat(p).then(() => true, () => false)
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
-const tmp = (): Promise<string> => mkdtemp(join(tmpdir(), 'hatil-svc-'))
+const tmp = (): Promise<string> => mkdtemp(join(tmpdir(), 'rw-svc-'))
 
 function repos(gatedVae = false): Record<string, HubRepo> {
   return {

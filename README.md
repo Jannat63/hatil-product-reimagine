@@ -1,25 +1,23 @@
-# HATIL Product Reimagine
+# Reweave
 
-Windows desktop app that replaces the fabric on existing product photos, so customers can see made-to-order fabric combinations before the factory builds them.
+**See every fabric on every product.** Reweave is a Windows desktop app that turns the product photos you already have into pictures of the same product in any fabric, so customers can choose a combination before the factory builds it.
 
-The full plan is in [`docs/PLAN.md`](docs/PLAN.md). Work happens phase by phase.
+- Add 1 to 5 photos of a product (front, side, back) and choose up to 8 fabrics from your fabric library.
+- Reweave makes the front three-quarter, straight front and rear three-quarter picture for every fabric.
+- Use a paid or trial cloud service (OpenAI, Google Gemini, Black Forest Labs, or any OpenAI-compatible address), **or** a free model that runs on your own PC.
+- Save pictures as **WebP, JPEG, PNG or AVIF**, at the size and quality you want.
+- Keep a **fabric library** with out-of-stock marking that your whole team sees, through a shared folder or an optional team server.
 
-## Status
-
-| Phase | Name | Status |
-| --- | --- | --- |
-| 0 | Foundation | In review |
-| 1 | Shell and Settings | Next |
-| 2-8 | See the plan | Planned |
+Start with the [user guide](docs/USER_GUIDE.md). Developers: see [docs/PLAN.md](docs/PLAN.md) and [server/README.md](server/README.md).
 
 ## Get the Windows app
 
-Every push builds the app on GitHub. Open the **Actions** tab, pick the latest run of **Build Windows app**, and download the `HATIL-Product-Reimagine-windows` artifact. It contains:
+Every push builds the app on GitHub. Open the **Actions** tab, pick the latest run of **Build and test**, and download the `Reweave-windows` artifact:
 
-- `HATIL-Product-Reimagine-Setup-<version>.exe`: installer
-- `HATIL-Product-Reimagine-Portable-<version>.exe`: runs without installing
+- `Reweave-Setup-<version>.exe` — installer
+- `Reweave-Portable-<version>.exe` — runs without installing
 
-The app is not code-signed yet, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+Tagged releases (`v1.0.0`, and so on) are published under **Releases**. The app is not code-signed yet, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 
 ## Develop
 
@@ -29,12 +27,14 @@ Needs Node.js 24 or newer.
 npm install
 npm run dev        # run the app with hot reload
 npm run typecheck  # TypeScript checks
+npm test           # unit and integration tests
 npm run build      # build the app into ./out
+npm run e2e        # drive the real app window (needs a display; use xvfb-run on Linux)
 npm run dist       # build the Windows installer and portable exe into ./release (run on Windows)
 ```
 
 ## Security basics
 
-- The interface runs sandboxed with no Node access; it can only call the small API in `src/preload`.
-- API keys are handled only in the main process and stored encrypted (from Phase 1).
+- The interface is sandboxed with no Node access; it can only call the small API in `src/preload`.
+- API keys are handled only in the main process and stored encrypted with Windows' built-in protection.
 - Never commit keys or tokens. `.env` files are git-ignored.

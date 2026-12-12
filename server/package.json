@@ -1,0 +1,11 @@
+{
+  "name": "reweave-team-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional team server for Reweave: shares the fabric library and stock status between computers.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": { "start": "node server.mjs" },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}

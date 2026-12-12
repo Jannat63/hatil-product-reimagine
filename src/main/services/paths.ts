@@ -25,6 +25,6 @@ export function makePaths(base: string): AppPaths {
     defaultLibraryDir: join(base, 'fabric-library'),
     recentFabricsFile: join(base, 'recent-fabrics.json'),
     jobsDir: join(base, 'jobs'),
-    dbFile: join(base, 'hatil.db')
+    dbFile: join(base, 'reweave.db')
   }
 }

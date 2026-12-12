@@ -7,7 +7,7 @@ import { Library } from '../src/main/services/library.ts'
 import { dims, makeImage } from './helpers/images.ts'
 
 async function rig() {
-  const root = await mkdtemp(join(tmpdir(), 'hatil-lib-'))
+  const root = await mkdtemp(join(tmpdir(), 'rw-lib-'))
   const src = join(root, 'src')
   await (await import('node:fs/promises')).mkdir(src)
   const lib = new Library(() => join(root, 'library'), join(root, 'recent.json'))

@@ -1,7 +1,8 @@
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { stat } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { userInfo } from 'node:os'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { basename, join, resolve, sep } from 'node:path'
 import type { Channels, Envelope, Events } from '../shared/ipc.ts'
 import type { AppInfo, CloudProvider, SecretName } from '../shared/types.ts'
 import { MODEL_PACKS, PINNED_RUNTIME_TAG, RUNTIME_BACKENDS, findVariant, recommend } from '../shared/catalog.ts'
@@ -13,10 +14,18 @@ import type { SecretVault } from './services/secrets.ts'
 import type { DownloadManager } from './downloads/manager.ts'
 import type { ModelService } from './services/models.ts'
 import type { RuntimeService } from './services/runtime.ts'
-import { LocalEngine, getFreePort } from './engine/localEngine.ts'
+import type { LocalEngine } from './engine/localEngine.ts'
+import { startLocalEngine } from './engine/launch.ts'
 import { detectHardware, freeDiskGb } from './services/hardware.ts'
 import { createCloudProvider } from './providers/index.ts'
 import type { Library } from './services/library.ts'
+import type { JobService } from './services/jobs.ts'
+import type { JobRunner } from './services/runner.ts'
+import type { createResolver } from './services/providerResolver.ts'
+import { runSelfTest } from './services/selftest.ts'
+import { manifestCsv, writeZip, zipName } from './services/export.ts'
+import { testServer, type SyncService } from './services/sync.ts'
+import { inspectFile } from './services/inspect.ts'
 import { OpenAICompatible } from './providers/openai.ts'
 
 export interface Services {
@@ -28,6 +37,13 @@ export interface Services {
   runtime: RuntimeService
   engine: LocalEngine
   library: Library
+  jobs: JobService
+  runner: JobRunner
+  sync: SyncService
+  resolver: ReturnType<typeof createResolver>
+  // Set by registerIpc: tells the window that a job changed.
+  onJobUpdated?: (jobId: string) => void
+  onSyncStatus?: (s: import('../shared/types.ts').SyncStatus) => void
   modelsDir(): string
 }
 
@@ -48,67 +64,6 @@ export function appInfo(): AppInfo {
   }
 }
 
-// Starts whichever local engine the settings ask for. Throws a plain-language error when something is missing.
-export async function startLocalEngine(s: Services) {
-  const settings = s.settings.get()
-  const local = settings.local
-  if (local.source === 'external') {
-    if (!local.externalUrl) return s.engine.markExternal(null, false, 'Enter the address of your local server first.')
-    try {
-      await new OpenAICompatible({ baseUrl: local.externalUrl, apiKey: null, model: '', flavor: 'compatible' }).listModels(6000)
-      return s.engine.markExternal(local.externalUrl, true, 'Connected to your server.')
-    } catch (error) {
-      return s.engine.markExternal(null, false, `Could not connect: ${messageOf(error)}`)
-    }
-  }
-
-  const runtime = await s.runtime.status()
-  if (!runtime.installed || !runtime.exePath || !runtime.backend) throw new Error('The engine program is not installed yet. Open Settings, then Local models, and install it.')
-
-  let files: Record<string, string | undefined> = {}
-  let steps: number | null = local.steps
-  let cfg: number | null = null
-  let sampler: string | null = null
-  let scheduler: string | null = null
-
-  if (local.source === 'pack') {
-    const pack = MODEL_PACKS.find((p) => p.id === local.packId)
-    if (!pack) throw new Error('Choose a model to run in Settings first.')
-    const states = await s.models.states()
-    const variantId = local.variantId ?? pack.variants.find((v) => states.find((st) => st.packId === pack.id && st.variantId === v.id)?.state === 'installed')?.id
-    if (!variantId || !findVariant(pack.id, variantId)) throw new Error('This model is not downloaded yet. Open Settings, then Local models, and download it.')
-    files = await s.models.launchFiles(pack.id, variantId)
-    steps = steps ?? pack.defaults.steps
-    cfg = pack.defaults.cfgScale
-    sampler = pack.defaults.sampler
-    scheduler = pack.defaults.scheduler
-  } else {
-    const c = local.custom
-    if (!c.diffusionModel) throw new Error('Choose the image model file in Settings first.')
-    for (const path of [c.diffusionModel, c.llm, c.llmVision, c.vae].filter(Boolean)) {
-      if (!(await stat(path).then((st) => st.isFile(), () => false))) throw new Error(`File not found: ${path}`)
-    }
-    files = { diffusion_model: c.diffusionModel, llm: c.llm || undefined, llm_vision: c.llmVision || undefined, vae: c.vae || undefined }
-  }
-
-  const port = await getFreePort()
-  const apiKey = randomBytes(16).toString('hex')
-  const args = buildServerArgs({
-    backend: runtime.backend,
-    port,
-    apiKey,
-    files,
-    offloadToCpu: local.offloadToCpu,
-    flashAttention: local.flashAttention,
-    steps,
-    cfgScale: cfg,
-    sampler,
-    scheduler,
-    extraArgs: local.extraArgs
-  })
-  return s.engine.start({ exePath: runtime.exePath, args, cwd: dirname(runtime.exePath), port, apiKey })
-}
-
 export function registerIpc(s: Services, getWindow: () => BrowserWindow | null): void {
   const send = <E extends keyof Events>(event: E, payload: Events[E]): void => {
     const win = getWindow()
@@ -117,6 +72,16 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   s.downloads.onChange((items) => send('downloads:update', items))
   s.engine.onStatus((st) => send('engine:status', st))
   s.settings.onChange((st) => send('settings:changed', st))
+
+  // Other people may change the shared library at any time, so look for changes every few seconds.
+  let libraryVersion: string | null = null
+  const watch = setInterval(() => {
+    void s.library.list().then((l) => {
+      if (libraryVersion !== null && l.version !== libraryVersion) send('library:changed', undefined)
+      libraryVersion = l.version
+    }, () => undefined)
+  }, 4000)
+  watch.unref()
 
   const handle = <K extends keyof Channels>(channel: K, fn: (req: Channels[K]['req']) => Promise<Channels[K]['res']> | Channels[K]['res']): void => {
     ipcMain.handle(channel, async (event: IpcMainInvokeEvent, req: Channels[K]['req']): Promise<Envelope<Channels[K]['res']>> => {
@@ -141,8 +106,20 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   handle('settings:update', (patch) => s.settings.update(patch))
 
   handle('keys:status', () => s.vault.statuses())
-  handle('keys:save', ({ name, value }) => s.vault.save(name, value))
-  handle('keys:remove', ({ name }) => s.vault.remove(name))
+  handle('keys:save', async ({ name, value }) => {
+    const r = await s.vault.save(name, value)
+    if (name === 'team') void s.sync.configure()
+    return r
+  })
+  handle('keys:remove', async ({ name }) => {
+    const r = await s.vault.remove(name)
+    if (name === 'team') void s.sync.configure()
+    return r
+  })
+  s.onSyncStatus = (st) => send('sync:status', st)
+  handle('sync:status', () => s.sync.getStatus())
+  handle('sync:syncNow', () => s.sync.syncNow())
+  handle('sync:test', async ({ url, token }) => testServer(url, token ?? (await s.vault.get('team')) ?? undefined))
   handle('cloud:test', async () => {
     const cloud = s.settings.get().cloud
     const key = await s.vault.get(secretFor(cloud.provider))
@@ -185,6 +162,15 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   handle('engine:start', () => startLocalEngine(s))
   handle('engine:stop', () => s.engine.stop())
   handle('engine:logs', () => s.engine.logs())
+  handle('engine:testGenerate', async ({ engine }) => {
+    const settings = s.settings.get()
+    try {
+      const { provider, engine: info } = await s.resolver.forSettings(engine, settings)
+      return await runSelfTest(provider, info.label, settings.cloud.size === 'auto' ? 'auto' : '1024x1024')
+    } catch (error) {
+      return { ok: false, message: messageOf(error), imageDataUrl: null, sampleDataUrl: null, ms: null, engineLabel: engine === 'cloud' ? 'Cloud API' : 'Local engine' }
+    }
+  })
 
   handle('dialog:pickFolder', async ({ title, defaultPath }) => {
     const win = getWindow()
@@ -225,7 +211,100 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
     await s.library.rename(id, code)
     send('library:changed', undefined)
   })
+  handle('library:setStock', async ({ ids, inStock }) => {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 2000 || ids.some((i) => typeof i !== 'string')) throw new Error('Choose at least one fabric.')
+    const name = s.settings.get().team.displayName || userInfo().username
+    await s.library.setStock(ids, inStock, name)
+    send('library:changed', undefined)
+  })
   handle('library:touch', ({ ids }) => s.library.touch(ids))
+
+  handle('files:inspect', async ({ paths }) => {
+    if (!Array.isArray(paths) || paths.length > 50 || paths.some((p) => typeof p !== 'string')) throw new Error('Invalid file list.')
+    return Promise.all(paths.map((p) => inspectFile(p)))
+  })
+
+  handle('jobs:preview', (req) => s.jobs.preview(req))
+  // The window is told about job changes at most a few times a second, however fast images finish.
+  const pending = new Map<string, ReturnType<typeof setTimeout>>()
+  s.onJobUpdated = (jobId) => {
+    if (pending.has(jobId)) return
+    pending.set(jobId, setTimeout(() => {
+      pending.delete(jobId)
+      try {
+        send('jobs:updated', s.jobs.get(jobId))
+      } catch {
+        // the job was deleted in the meantime
+      }
+    }, 120))
+  }
+
+  handle('jobs:create', async (req) => {
+    const job = await s.jobs.create(req)
+    send('library:changed', undefined)
+    s.runner.start(job.id)
+    return s.jobs.get(job.id)
+  })
+  handle('jobs:retry', async ({ jobId, kind, taskIds, note, detailPath }) => {
+    if (!['initial', 'framing', 'fabric', 'detail'].includes(kind)) throw new Error('Unknown retry type.')
+    const job = await s.jobs.retry(jobId, kind, taskIds, note, detailPath)
+    s.runner.start(jobId)
+    return s.jobs.get(job.id)
+  })
+  handle('jobs:saveImage', async ({ jobId, taskId, format }) => {
+    const { data, fileName } = await s.jobs.renderImage(jobId, taskId, format)
+    const win = getWindow()
+    const ext = fileName.split('.').pop() ?? 'jpg'
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save a copy', defaultPath: fileName, filters: [{ name: `${ext.toUpperCase()} picture`, extensions: [ext] }] })
+    if (r.canceled || !r.filePath) return null
+    await writeFile(r.filePath, data)
+    return r.filePath
+  })
+  handle('jobs:openFolder', async ({ id }) => {
+    const dir = s.jobs.outputDirOf(id)
+    if (!dir) return 'This batch has no output folder.'
+    await mkdir(dir, { recursive: true })
+    return shell.openPath(dir)
+  })
+  handle('jobs:usage', () => s.jobs.usage())
+  handle('jobs:exportCsv', async ({ id }) => {
+    const dir = s.jobs.outputDirOf(id)
+    if (!dir) throw new Error('This batch has no output folder.')
+    const rows = s.jobs.manifestRows(dir)
+    const win = getWindow()
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save the list of images', defaultPath: join(dir, 'manifest.csv'), filters: [{ name: 'CSV (opens in Excel)', extensions: ['csv'] }] })
+    if (r.canceled || !r.filePath) return null
+    await writeFile(r.filePath, manifestCsv(rows), 'utf8')
+    return r.filePath
+  })
+  handle('jobs:exportZip', async ({ id, allVersions, format }) => {
+    const job = s.jobs.get(id)
+    const win = getWindow()
+    const r = await dialog.showSaveDialog(win ?? undefined!, { title: 'Save all images as a ZIP', defaultPath: zipName(job.sku), filters: [{ name: 'ZIP file', extensions: ['zip'] }] })
+    if (r.canceled || !r.filePath) return null
+    const wanted = job.tasks.filter((t) => t.status === 'ready' && t.hasOutput)
+    const chosen = allVersions ? wanted : wanted.filter((t) => !wanted.some((o) => o.fabricId === t.fabricId && o.angle === t.angle && o.version > t.version))
+    const entries: { name: string; data: Buffer }[] = []
+    for (const t of chosen) {
+      const { data, fileName } = await s.jobs.renderImage(id, t.id, format)
+      entries.push({ name: fileName, data })
+    }
+    if (entries.length === 0) throw new Error('There are no finished images to export yet.')
+    const dir = s.jobs.outputDirOf(id)
+    const rows = (dir ? s.jobs.manifestRows(dir) : [])
+      .map((m) => ({ ...m, file: format ? m.file.replace(/\.[^.]+$/, `.${format === 'jpeg' ? 'jpg' : format}`) : m.file }))
+      .filter((m) => entries.some((e) => e.name === m.file))
+    await writeZip(r.filePath, entries, [{ name: 'manifest.csv', data: Buffer.from(manifestCsv(rows), 'utf8') }])
+    return r.filePath
+  })
+  handle('jobs:start', ({ id }) => s.runner.start(id))
+  handle('jobs:cancel', ({ id }) => s.runner.cancel(id))
+  handle('jobs:get', ({ id }) => s.jobs.get(id))
+  handle('jobs:list', () => s.jobs.list())
+  handle('jobs:delete', async ({ id }) => {
+    await s.runner.cancel(id)
+    await s.jobs.remove(id)
+  })
 
   handle('shell:openPath', async ({ path }) => {
     const target = resolve(path)

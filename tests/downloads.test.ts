@@ -12,7 +12,7 @@ const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 const exists = (p: string): Promise<boolean> => stat(p).then(() => true, () => false)
 
 async function tmp(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'hatil-dl-'))
+  return mkdtemp(join(tmpdir(), 'rw-dl-'))
 }
 
 test('downloads a file and verifies its checksum', async () => {

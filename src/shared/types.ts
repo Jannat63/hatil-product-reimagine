@@ -9,6 +9,24 @@ export type LocalBackend = 'auto' | 'cuda' | 'vulkan' | 'rocm' | 'cpu'
 
 export type CloudProvider = 'openai' | 'gemini' | 'bfl' | 'custom'
 
+export interface TeamSettings {
+  // The name teammates see next to stock changes. Empty = the computer's user name.
+  displayName: string
+  // 'off' keeps the library on this computer (or a shared folder you chose). 'server' syncs with a team server.
+  mode: 'off' | 'server'
+  serverUrl: string
+}
+
+export type OutputFormat = 'webp' | 'jpeg' | 'png' | 'avif'
+
+export interface OutputSettings {
+  format: OutputFormat
+  // 1 to 100. Ignored for PNG, which is always lossless.
+  quality: number
+  // Longest edge in pixels; null keeps the size the engine produced.
+  maxEdge: number | null
+}
+
 export interface CloudSettings {
   provider: CloudProvider
   openai: { model: string }
@@ -58,9 +76,12 @@ export interface Settings {
     concurrency: number
     texture: Texture
   }
+  output: OutputSettings
+  ui: { theme: 'system' | 'light' | 'dark' }
+  team: TeamSettings
 }
 
-export type SecretName = 'openai' | 'gemini' | 'bfl' | 'custom' | 'huggingface'
+export type SecretName = 'openai' | 'gemini' | 'bfl' | 'custom' | 'huggingface' | 'team'
 
 export interface KeyStatus {
   saved: boolean
@@ -278,6 +299,10 @@ export interface Fabric {
   id: string
   code: string
   addedAt: number
+  // Whether the factory can make products in this fabric right now. Shared with everyone using the same library.
+  inStock: boolean
+  stockUpdatedAt: number | null
+  stockUpdatedBy: string | null
   width: number
   height: number
   // Average color of the swatch (sRGB), used later to check that results match the fabric.
@@ -298,8 +323,189 @@ export interface LibraryImportProgress {
 }
 
 export interface LibraryState {
+  // Changes whenever anyone adds, edits or marks a fabric, so screens know when to refresh.
+  version: string
   dir: string
   fabrics: Fabric[]
   recent: string[]
   writable: boolean
+}
+
+// ───────────────────────── Jobs ─────────────────────────
+
+export type Angle = 'A1' | 'A2' | 'A3'
+
+export const ANGLES: { code: Angle; name: string; description: string }[] = [
+  { code: 'A1', name: 'Front three-quarter', description: 'Seen from the front and slightly from one side' },
+  { code: 'A2', name: 'Straight front', description: 'Seen straight from the front' },
+  { code: 'A3', name: 'Rear three-quarter', description: 'Seen from behind and slightly from one side' }
+]
+
+export interface JobPhotoInput {
+  path: string
+  angle: Angle | null // null = supporting photo
+}
+
+export type JobFabricInput = { kind: 'library'; id: string } | { kind: 'file'; path: string }
+
+export interface JobRequest {
+  sku: string
+  photos: JobPhotoInput[]
+  fabrics: JobFabricInput[]
+  detailPhotos: string[]
+  notes: string
+  texture: Texture
+  engine: EngineKind
+  // Format for the saved pictures; when missing, the defaults from Settings are used.
+  output?: OutputSettings
+}
+
+export interface FileInfo {
+  path: string
+  name: string
+  bytes: number
+  width: number
+  height: number
+  thumb: string | null // small data: URL
+  error: string | null
+}
+
+export interface PreviewTask {
+  angle: Angle
+  fabricLabel: string
+  draft: boolean
+  basePhotoName: string
+}
+
+export interface JobPreview {
+  ok: boolean
+  errors: string[]
+  warnings: string[]
+  sku: string
+  engineLabel: string
+  imageCount: number
+  fabricLabels: string[]
+  angles: { angle: Angle; photoName: string | null; draft: boolean }[]
+  tasks: PreviewTask[]
+  estimatedCostUsd: number | null
+  costNote: string
+}
+
+export type TaskStatus = 'queued' | 'generating' | 'ready' | 'failed' | 'canceled'
+export type RetryKind = 'initial' | 'framing' | 'fabric' | 'detail'
+
+export interface FidelityResult {
+  // How close the fabric color in the result is to the swatch (0 = identical). Indicative only.
+  colorDelta: number | null
+  // How much the product outline moved compared with the source photo (0 = identical).
+  shapeDrift: number | null
+  level: 'good' | 'check' | 'poor' | 'unknown'
+  notes: string[]
+}
+
+export interface TaskView {
+  id: string
+  fabricId: string
+  fabricLabel: string
+  angle: Angle
+  version: number
+  kind: RetryKind
+  note: string
+  status: TaskStatus
+  draft: boolean
+  basePhotoId: string | null
+  hasOutput: boolean
+  error: string | null
+  costUsd: number | null
+  fidelity: FidelityResult | null
+  createdAt: number
+  finishedAt: number | null
+}
+
+export interface JobFabricView {
+  id: string
+  label: string
+  libraryId: string | null
+  avg: [number, number, number] | null
+}
+
+export interface JobPhotoView {
+  id: string
+  name: string
+  angle: Angle | null
+  role: 'main' | 'detail'
+}
+
+export interface JobView {
+  id: string
+  sku: string
+  notes: string
+  texture: Texture
+  engine: EngineKind
+  engineLabel: string
+  model: string
+  createdAt: number
+  finished: boolean
+  photos: JobPhotoView[]
+  fabrics: JobFabricView[]
+  tasks: TaskView[]
+  estimatedCostUsd: number | null
+  totalCostUsd: number
+  outputDir: string | null
+}
+
+export interface JobListItem {
+  id: string
+  sku: string
+  createdAt: number
+  fabricCount: number
+  imageCount: number
+  readyCount: number
+  failedCount: number
+  finished: boolean
+  engineLabel: string
+  totalCostUsd: number
+}
+
+export interface TestGenerateResult {
+  ok: boolean
+  message: string
+  imageDataUrl: string | null
+  sampleDataUrl: string | null
+  ms: number | null
+  engineLabel: string
+}
+
+// ───────────────────────── History and export ─────────────────────────
+
+export interface UsageSummary {
+  monthImages: number
+  monthCostUsd: number
+  totalImages: number
+  totalCostUsd: number
+  jobs: number
+}
+
+export interface ManifestRow {
+  file: string
+  sku: string
+  fabric: string
+  angle: Angle
+  version: number
+  draft: boolean
+  status: TaskStatus
+  engine: string
+  model: string
+  costUsd: number | null
+  createdAt: number
+  note: string
+}
+
+// ───────────────────────── Team sync ─────────────────────────
+
+export interface SyncStatus {
+  state: 'off' | 'idle' | 'syncing' | 'offline' | 'error'
+  message: string
+  lastSyncAt: number | null
+  pendingChanges: number
 }

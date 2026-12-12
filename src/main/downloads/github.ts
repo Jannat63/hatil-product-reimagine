@@ -28,7 +28,7 @@ export class GithubReleases {
     let res: Response
     try {
       res = await this.fetchImpl(`${this.baseUrl}/repos/${repo}/${path}`, {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HATIL-Product-Reimagine' },
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Reweave' },
         signal: AbortSignal.timeout(20_000)
       })
     } catch {

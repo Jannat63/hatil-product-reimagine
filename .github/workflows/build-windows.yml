@@ -21,7 +21,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - name: Tests
+        run: npm test 2>&1 | tee test.log
+      - name: Show failing tests
+        if: failure()
+        run: |
+          msg=$(grep -E -A8 "failing tests|^not ok|✖" test.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Failing tests::$msg"
       - name: Build
         run: npm run build
       - name: End-to-end test of the app window
@@ -65,7 +71,7 @@ jobs:
       - name: Upload Windows app
         uses: actions/upload-artifact@v6
         with:
-          name: HATIL-Product-Reimagine-windows
+          name: Reweave-windows
           path: release/*.exe
           if-no-files-found: error
           retention-days: 30

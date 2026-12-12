@@ -146,7 +146,7 @@ export const MODEL_PACKS: ModelPack[] = [
     summary: 'Large, high-fidelity editor. Needs a strong PC. Advanced users only.',
     description:
       'A much larger editing model that follows detailed instructions closely and uses up to three reference images. ' +
-      'It needs far more memory and time than FLUX.2 klein. This pack has not been tested by HATIL yet.',
+      'It needs far more memory and time than FLUX.2 klein. This pack has not been tested yet.',
     license: {
       name: 'Apache-2.0',
       commercialUse: 'yes',

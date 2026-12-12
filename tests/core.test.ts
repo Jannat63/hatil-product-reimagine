@@ -96,7 +96,7 @@ test('settings: unknown keys are ignored, wrong types are ignored, nullable keys
 })
 
 test('settings store persists, clamps and notifies', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'hatil-set-'))
+  const dir = await mkdtemp(join(tmpdir(), 'rw-set-'))
   try {
     const file = join(dir, 'settings.json')
     const store = await SettingsStore.load(file)
@@ -116,7 +116,7 @@ test('settings store persists, clamps and notifies', async () => {
 })
 
 test('secret vault: stores encrypted, shows only the last 4, refuses when protection is unavailable', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'hatil-sec-'))
+  const dir = await mkdtemp(join(tmpdir(), 'rw-sec-'))
   try {
     const file = join(dir, 'secrets.json')
     let available = true

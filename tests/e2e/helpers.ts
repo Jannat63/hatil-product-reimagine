@@ -22,11 +22,11 @@ export function check(cond: unknown, msg: string): void {
 // Starts the built app with its own empty data folder.
 export async function launch(extraEnv: Record<string, string> = {}): Promise<Rig> {
   await mkdir(SHOTS, { recursive: true })
-  const work = await mkdtemp(join(tmpdir(), 'hatil-e2e-'))
+  const work = await mkdtemp(join(tmpdir(), 'rw-e2e-'))
   const app = await electron.launch({
     executablePath: resolve('node_modules/electron/dist/electron'),
     args: ['.', '--no-sandbox', '--disable-gpu'],
-    env: { ...process.env, HATIL_E2E: '1', HATIL_USER_DATA: join(work, 'data'), ...extraEnv }
+    env: { ...process.env, REWEAVE_E2E: '1', REWEAVE_USER_DATA: join(work, 'data'), ...extraEnv }
   })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 900 })

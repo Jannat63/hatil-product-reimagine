@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Banner, Btn, Card, Field } from '../../components/ui.tsx'
 import { errorText, invoke, useEvent } from '../../lib/api.ts'
 import { useApp } from '../../lib/state.tsx'
+import { TestGenerate } from './TestGenerate.tsx'
 
 type Source = 'pack' | 'custom' | 'external'
 
@@ -168,6 +169,7 @@ export function EngineRun(): React.JSX.Element {
         </Btn>
       </div>
       <p className="muted small">{engine.message}</p>
+      <TestGenerate engine="local" disabled={busy || engine.state === 'starting'} />
       {error && <Banner tone="bad">{error}</Banner>}
       {logsOpen && <pre className="logs">{logs.length ? logs.join('\n') : 'No messages yet.'}</pre>}
     </Card>

@@ -54,7 +54,7 @@ export function ModelCard({ pack, states, recommendedVariant, onChanged }: { pac
         </div>
         <div className="badges">
           <Badge tone={pack.license.commercialUse === 'yes' ? 'ok' : 'warn'}>{pack.license.name}</Badge>
-          {pack.experimental && <Badge tone="warn">Untested by HATIL</Badge>}
+          {pack.experimental && <Badge tone="warn">Untested</Badge>}
           {recommendedVariant && pack.variants.some((v) => v.id === recommendedVariant) && <Badge tone="info">Suits this PC</Badge>}
         </div>
       </div>
