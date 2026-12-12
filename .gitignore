@@ -8,3 +8,4 @@ release/
 smoke.json
 build.log
 package.log
+test.log

@@ -31,6 +31,7 @@ async function world() {
   const url = `http://127.0.0.1:${port}`
   await mkdir(join(root, 'src'))
 
+  const computers: { sync: SyncService }[] = []
   const computer = (name: string, token = TOKEN) => {
     const settings: Settings = defaultSettings()
     settings.team = { displayName: name, mode: 'server', serverUrl: url }
@@ -43,13 +44,16 @@ async function world() {
       await lib.import([p].map((x) => x))
       return (await lib.list()).fabrics.find((f) => f.code === `${name}-${code}`)!.id
     }
-    return { name, lib, sync, settings, statuses, add }
+    const c = { name, lib, sync, settings, statuses, add }
+    computers.push(c)
+    return c
   }
   return {
     root, url, port, dataDir, computer,
     restartServer: async () => { server = await createTeamServer({ dataDir, token: TOKEN }); await server.listen(port, '127.0.0.1') },
     stopServer: () => server.close(),
-    cleanup: async () => { await server.close().catch(() => undefined); await rm(root, { recursive: true, force: true }) }
+    // Every simulated computer is stopped (and any running sync has finished) before the folders are removed.
+    cleanup: async () => { await Promise.all(computers.map((c) => c.sync.stop())); await server.close().catch(() => undefined); await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
   }
 }
 
@@ -70,7 +74,6 @@ test('sync: a fabric uploaded on one computer arrives, with its picture, on anot
     assert.ok(img.length > 500, 'the full picture was downloaded')
     assert.ok((await readFile(await b.lib.filePath(fabrics[0].id, 'thumb'))).length > 100)
     assert.ok(fabrics[0].avg !== null)
-    a.sync.stop(); b.sync.stop()
   } finally {
     await w.cleanup()
   }
@@ -99,7 +102,6 @@ test('sync: marking a fabric out of stock on one computer shows on the other wit
     b.sync.schedule(0)
     await waitFor(async () => (await a.lib.list()).fabrics[0].inStock === true, 8000, 'alice sees in stock again')
     assert.equal((await a.lib.list()).fabrics[0].stockUpdatedBy, 'bob')
-    a.sync.stop(); b.sync.stop()
   } finally {
     await w.cleanup()
   }
@@ -122,7 +124,6 @@ test('sync: removing a fabric on one computer removes it on the other; a rename 
       const l = (await b.lib.list()).fabrics
       return l.length === 1 && l[0].code === 'RENAMED-1'
     }, 8000, 'bob sees the removal and the rename')
-    a.sync.stop(); b.sync.stop()
   } finally {
     await w.cleanup()
   }
@@ -148,7 +149,6 @@ test('sync: when two people add the same fabric code, the team keeps one and nob
     assert.equal(mineB.length, 1)
     assert.equal(mineA[0].id, mineB[0].id, 'both end up with the same fabric')
     assert.ok(mineB[0].avg![0] > 200, 'the first upload (red) is the one kept')
-    a.sync.stop(); b.sync.stop()
   } finally {
     await w.cleanup()
   }
@@ -176,7 +176,6 @@ test('sync: working offline keeps changes safe and sends them when the server re
     assert.equal(a.sync.getStatus().state, 'idle')
     await b.sync.syncNow()
     assert.equal((await b.lib.list()).fabrics[0].inStock, false)
-    a.sync.stop(); b.sync.stop()
   } finally {
     await w.cleanup()
   }
@@ -190,12 +189,11 @@ test('sync: a wrong team token is reported clearly and changes nothing', async (
     await bad.sync.configure()
     await waitFor(() => bad.sync.getStatus().state === 'error', 8000, 'error state')
     assert.match(bad.sync.getStatus().message, /token was rejected/)
-    bad.sync.stop()
+    await bad.sync.stop()
     const good = w.computer('carol')
     await good.sync.configure()
     await waitFor(() => good.sync.getStatus().state === 'idle', 8000, 'carol idle')
     assert.equal((await good.lib.list()).fabrics.length, 0)
-    good.sync.stop()
   } finally {
     await w.cleanup()
   }

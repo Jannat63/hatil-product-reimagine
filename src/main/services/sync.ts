@@ -53,6 +53,7 @@ export class SyncService {
   private readonly d: SyncDeps
   private status: SyncStatus = { state: 'off', message: 'Not shared with a team.', lastSyncAt: null, pendingChanges: 0 }
   private running = false
+  private current: Promise<unknown> | null = null
   private again = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private poll: ReturnType<typeof setInterval> | null = null
@@ -117,7 +118,8 @@ export class SyncService {
     this.schedule(0)
   }
 
-  stop(): void {
+  // Stops syncing. The returned promise resolves once any cycle that was running has ended.
+  stop(): Promise<void> {
     this.active = false
     this.stream?.abort()
     this.stream = null
@@ -125,6 +127,7 @@ export class SyncService {
     if (this.poll) clearInterval(this.poll)
     this.timer = null
     this.poll = null
+    return (this.current ?? Promise.resolve()).then(() => undefined, () => undefined)
   }
 
   schedule(ms: number): void {
@@ -191,18 +194,22 @@ export class SyncService {
     }
     this.running = true
     this.set({ state: 'syncing', message: 'Syncing…' })
+    let finish!: () => void
+    this.current = new Promise<void>((resolve) => (finish = resolve))
     try {
       do {
         this.again = false
         await this.cycle()
       } while (this.again && this.active)
-      this.set({ state: 'idle', message: 'Everything is up to date.', lastSyncAt: Date.now(), pendingChanges: 0 })
+      if (this.active) this.set({ state: 'idle', message: 'Everything is up to date.', lastSyncAt: Date.now(), pendingChanges: 0 })
     } catch (error) {
       if (error instanceof HttpFail && error.status === 401) this.set({ state: 'error', message: 'The team token was rejected. Check it under Settings, then Team sharing.' })
       else if (error instanceof HttpFail) this.set({ state: 'error', message: `The team server returned an error (${error.status}). Changes are kept here and will be sent later.` })
       else this.set({ state: 'offline', message: 'Cannot reach the team server. Your changes are kept here and will be sent when it is back.' })
     } finally {
       this.running = false
+      this.current = null
+      finish()
     }
     return this.getStatus()
   }
@@ -214,6 +221,7 @@ export class SyncService {
 
     // 1. send local changes
     for (const e of await lib.syncEntries()) {
+      if (!this.active) return
       if (!e.sync.dirty && !e.sync.imageDirty) continue
       const upload = async (): Promise<{ status: number; json: any; res: Response }> => {
         const files = await lib.filesForUpload(e.id)
@@ -234,6 +242,7 @@ export class SyncService {
       await lib.markSynced(r.json as ServerFabric)
     }
     for (const id of [...st.pendingDeletes]) {
+      if (!this.active) return
       const r = await this.call('DELETE', `/fabrics/${id}`)
       if (r.status >= 400 && r.status !== 404) throw new HttpFail(r.status, r.json)
       st.pendingDeletes = st.pendingDeletes.filter((x) => x !== id)
@@ -250,6 +259,7 @@ export class SyncService {
       for (const [id, e] of local) if (!keep.has(id) && !e.sync.dirty && !e.sync.imageDirty) await lib.removeQuietly(id)
     }
     for (const m of remote) {
+      if (!this.active) return
       const mine = local.get(m.id)
       if (mine && (mine.sync.dirty || mine.sync.imageDirty)) continue
       if (!mine || mine.sync.imageRev !== m.imageRev) {

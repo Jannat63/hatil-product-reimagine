@@ -84,7 +84,9 @@ export class Library {
     const rev = await stat(join(dir, REV_FILE)).then((s) => `${s.mtimeMs}:${s.size}`, () => '0')
     const dirStamp = await stat(dir).then((s) => s.mtimeMs, () => 0)
     const stamp = `${rev}|${dirStamp}`
-    if (!this.cache || this.cache.dir !== dir || this.cache.stamp !== stamp) {
+    // Work on a local copy: another change may clear the shared cache while this one is still reading files.
+    let cache = this.cache
+    if (!cache || cache.dir !== dir || cache.stamp !== stamp) {
       const fabrics: Fabric[] = []
       let entries: import('node:fs').Dirent[] = []
       try {
@@ -98,11 +100,12 @@ export class Library {
         if (meta?.id === e.name && meta.code) fabrics.push({ id: meta.id, code: meta.code, addedAt: meta.addedAt, inStock: meta.inStock !== false, stockUpdatedAt: meta.stockUpdatedAt ?? null, stockUpdatedBy: meta.stockUpdatedBy ?? null, width: meta.width, height: meta.height, avg: meta.avg ?? null })
       }
       fabrics.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' }))
-      this.cache = { dir, stamp, fabrics }
+      cache = { dir, stamp, fabrics }
+      this.cache = cache
     }
-    const known = new Set(this.cache.fabrics.map((f) => f.id))
+    const known = new Set(cache.fabrics.map((f) => f.id))
     const recent = (await readJson<string[]>(this.recentFile, [])).filter((id) => known.has(id))
-    return { version: this.cache.stamp, dir, fabrics: this.cache.fabrics, recent, writable }
+    return { version: cache.stamp, dir, fabrics: cache.fabrics, recent, writable }
   }
 
   private invalidate(): void {
