@@ -62,5 +62,5 @@ export async function describeEngine(kind: EngineKind, probe: EngineProbe): Prom
     }
   }
   // Local models are slow with big pictures; 1024 keeps them practical.
-  return { kind, label, model: '', maxReferenceImages: maxRef, maxEdge: 1280, problems, free: true }
+  return { kind, label, model: '', maxReferenceImages: maxRef, maxEdge: 768, problems, free: true }
 }

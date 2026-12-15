@@ -191,7 +191,7 @@ export class JobRunner {
           result = await provider.edit({
             prompt,
             images,
-            size: (ctx.job.size === 'auto' ? 'auto' : ctx.job.size) as `${number}x${number}` | 'auto',
+            size: (ctx.job.size === 'auto' ? 'auto' : engine.kind === 'local' ? '768x768' : ctx.job.size) as `${number}x${number}` | 'auto',
             quality: ctx.job.quality as 'auto' | 'low' | 'medium' | 'high',
             inputFidelity: ctx.job.inputFidelity as 'auto' | 'high' | 'low' | 'off',
             signal,
@@ -200,7 +200,8 @@ export class JobRunner {
           break
         } catch (error) {
           if (signal.aborted) throw error
-          const retryable = error instanceof ProviderError && error.retryable
+          // A slow local render must not be started again: the engine would only queue the copies behind the first.
+          const retryable = engine.kind !== 'local' && error instanceof ProviderError && error.retryable
           if (!retryable || attempt >= this.delays.length) throw error
           await this.sleep(this.delays[attempt], signal)
         }

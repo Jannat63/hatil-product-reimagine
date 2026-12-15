@@ -254,6 +254,7 @@ export function recommend(hw: HardwareInfo): Recommendation {
 
   if (hw.ramGb < 12) {
     suitability = 'not-recommended'
+    variantId = '' // no model suits this PC, so none is badged "Suits this PC"
     reasons.push(`This PC has ${hw.ramGb} GB of memory. At least 16 GB is recommended.`)
   } else if (hw.ramGb < 16 && suitability === 'recommended') {
     suitability = 'works'

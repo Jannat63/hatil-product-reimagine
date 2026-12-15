@@ -25,7 +25,7 @@ export const PROVIDERS: ProviderInfo[] = [
     costNote: 'No free tier for images. Use the lowest quality setting and a mini model for cheap tests.',
     needsBaseUrl: false,
     maxReferenceImages: 16,
-    suggestedModels: ['gpt-image-1-mini', 'gpt-image-1.5', 'gpt-image-1'],
+    suggestedModels: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'],
     supports: { quality: true, size: true, inputFidelity: true }
   },
   {

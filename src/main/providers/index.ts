@@ -1,3 +1,4 @@
+import { LocalJobProvider } from './localJobs.ts'
 import type { Settings } from '../../shared/types.ts'
 import { providerInfo } from '../../shared/providers.ts'
 import { BflProvider } from './bfl.ts'
@@ -25,5 +26,6 @@ export function createCloudProvider(cloud: Settings['cloud'], apiKey: string | n
 }
 
 export function createLocalProvider(baseUrl: string, apiKey: string | null, maxReferenceImages: number, fetchImpl?: typeof fetch): ImageProvider {
-  return new OpenAICompatible({ baseUrl, apiKey, model: '', flavor: 'compatible', label: 'Local engine', maxReferenceImages, fetchImpl })
+  const fallback = new OpenAICompatible({ baseUrl, apiKey, model: '', flavor: 'compatible', label: 'Local engine', maxReferenceImages, fetchImpl })
+  return new LocalJobProvider({ baseUrl, apiKey, maxReferenceImages, fallback, fetchImpl })
 }
