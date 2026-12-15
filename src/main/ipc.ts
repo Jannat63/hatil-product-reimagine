@@ -1,3 +1,4 @@
+import { diagnosticsText } from './services/log.ts'
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { userInfo } from 'node:os'
@@ -102,6 +103,7 @@ export function registerIpc(s: Services, getWindow: () => BrowserWindow | null):
   }
 
   handle('app:info', () => appInfo())
+  handle('app:diagnostics', () => diagnosticsText({ ...appInfo() }))
   handle('settings:get', () => s.settings.get())
   handle('settings:update', (patch) => s.settings.update(patch))
 

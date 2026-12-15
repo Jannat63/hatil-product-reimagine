@@ -84,6 +84,11 @@ export function CloudCard(): React.JSX.Element {
             ))}
           </select>
         </Field>
+        {info.needsAccountId && (
+          <Field label="Account ID" hint="Shown on the Cloudflare dashboard, right side of the home page">
+            <input value={cloud.cloudflare.accountId} placeholder="32 letters and numbers" onChange={(e) => void updateSettings({ cloud: { cloudflare: { accountId: e.target.value } } })} />
+          </Field>
+        )}
         {info.needsBaseUrl && (
           <Field label="Server address" hint="For example https://example.com/v1">
             <input

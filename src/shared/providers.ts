@@ -9,6 +9,7 @@ export interface ProviderInfo {
   // Honest note about cost, to help choose a provider for a first test.
   costNote: string
   needsBaseUrl: boolean
+  needsAccountId?: boolean
   maxReferenceImages: number
   suggestedModels: string[]
   // Which of the generic image options this provider understands.
@@ -25,7 +26,7 @@ export const PROVIDERS: ProviderInfo[] = [
     costNote: 'No free tier for images. Use the lowest quality setting and a mini model for cheap tests.',
     needsBaseUrl: false,
     maxReferenceImages: 16,
-    suggestedModels: ['gpt-image-1-mini', 'gpt-image-1.5', 'gpt-image-1'],
+    suggestedModels: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'],
     supports: { quality: true, size: true, inputFidelity: true }
   },
   {
@@ -50,6 +51,19 @@ export const PROVIDERS: ProviderInfo[] = [
     needsBaseUrl: false,
     maxReferenceImages: 8,
     suggestedModels: ['flux-2-pro', 'flux-2-klein-4b', 'flux-2-max', 'flux-2-flex', 'flux-3-image'],
+    supports: { quality: false, size: true, inputFidelity: false }
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI (free daily allowance)',
+    summary: 'FLUX.2 klein with up to 4 small reference pictures. A free allowance renews every day.',
+    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    keyHint: 'An API token with Workers AI permission. Also enter your Account ID.',
+    costNote: 'Free for roughly 80 pictures a day, then it stops unless you add a payment method. Reference pictures are shrunk to under 512 px, so fine weave detail is softer.',
+    needsBaseUrl: false,
+    needsAccountId: true,
+    maxReferenceImages: 4,
+    suggestedModels: ['@cf/black-forest-labs/flux-2-klein-4b'],
     supports: { quality: false, size: true, inputFidelity: false }
   },
   {

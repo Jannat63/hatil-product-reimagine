@@ -63,3 +63,17 @@ A free model needs a capable graphics card and large downloads, and its quality 
 | A batch stopped after the first picture | The key or account was rejected. The rest were not started, to avoid wasted requests. Fix it and press Try again. |
 | Local engine will not start | Open **Show engine messages** in Settings → Local models for the reason. Try the Vulkan engine, turn on *Save video memory*, or choose the compact model. |
 | Windows says "protected your PC" | The app is not code-signed yet: More info → Run anyway. |
+
+## Parts studio: sofa fabric and pillow embroidery
+Open **Parts** in the left menu. It works on this PC with no model and no internet.
+1. Choose a product photo. Optionally type the sofa's real width in cm, to show patterns at their true size.
+2. Add a part for each pillow with **+ Pillow**. Add wood, legs or anything else with **+ Wood, legs or other part**.
+3. Select a part, then outline it: **Click to select** picks the area of similar colour (raise or lower *Colour range*), **Brush** adds what was missed and **Eraser** removes. **Undo** reverses the last stroke.
+4. Give each part its own fabric swatch. Give each pillow an embroidery design: a PNG with a transparent background. Use **Save to library** to reuse a fabric or design later.
+5. **Show result** previews the picture. Tick **Compare with original** to slide between before and after.
+6. **Save picture**, **Share picture** (before and after with the look code) or **Order sheet** (a page you can print or save as PDF, for the factory).
+
+To make the same look on another angle, use *Another photo of this product*: fabrics and designs carry over and you outline the parts again.
+
+## Free cloud pictures (Cloudflare)
+In **Settings, Image engine**, choose *Cloudflare Workers AI*. Create a free Cloudflare account, copy your Account ID and an API token with Workers AI permission, and paste both. The free daily allowance is about 80 pictures.

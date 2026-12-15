@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { History, Palette, Settings as SettingsIcon, Sparkles } from 'lucide-react'
+import { History, Layers, Palette, Settings as SettingsIcon, Sparkles } from 'lucide-react'
 import { providerInfo } from '../../shared/providers.ts'
 import { BRAND } from '../../shared/brand.ts'
 import { Logo } from './components/Logo.tsx'
@@ -7,13 +7,16 @@ import { AppProvider, useApp } from './lib/state.tsx'
 import HistoryPage from './pages/HistoryPage.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
 import SettingsPage from './pages/settings/SettingsPage.tsx'
+import { Welcome } from './pages/Welcome.tsx'
+import StudioPage from './pages/studio/StudioPage.tsx'
 import WorkspacePage from './pages/workspace/WorkspacePage.tsx'
 
-type Page = 'workspace' | 'library' | 'history' | 'settings'
+type Page = 'workspace' | 'parts' | 'library' | 'history' | 'settings'
 
 // "label" is what you see under the icon; "name" is the full name read out by screen readers.
 const NAV = [
   { id: 'workspace' as const, label: 'Studio', name: 'Workspace', icon: Sparkles },
+  { id: 'parts' as const, label: 'Parts', name: 'Parts studio: sofa and pillows', icon: Layers },
   { id: 'library' as const, label: 'Fabrics', name: 'Fabric library', icon: Palette },
   { id: 'history' as const, label: 'History', name: 'History', icon: History },
   { id: 'settings' as const, label: 'Settings', name: 'Settings', icon: SettingsIcon }
@@ -56,8 +59,10 @@ function Shell(): React.JSX.Element {
           <EngineBadge />
         </header>
         <div className="content">
+          {!settings.ui.welcomed && <Welcome onDone={setPage} />}
           {/* Every page stays mounted so a half-filled job is not lost when you look at Settings. */}
           <div hidden={page !== 'workspace'}><WorkspacePage /></div>
+          <div hidden={page !== 'parts'}><StudioPage /></div>
           <div hidden={page !== 'library'}><LibraryPage /></div>
           <div hidden={page !== 'history'}><HistoryPage /></div>
           <div hidden={page !== 'settings'}><SettingsPage /></div>

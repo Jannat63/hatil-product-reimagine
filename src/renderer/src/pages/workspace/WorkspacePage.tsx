@@ -35,6 +35,7 @@ export default function WorkspacePage(): React.JSX.Element {
   const [details, setDetails] = useState<FileInfo[]>([])
   const [notes, setNotes] = useState('')
   const [texture, setTexture] = useState<Texture>(settings.generation.texture)
+  const [views, setViews] = useState<Angle[]>(ANGLES.map((a) => a.code))
   const [engine, setEngine] = useState<'default' | EngineKind>('default')
   const [output, setOutput] = useState<OutputSettings | null>(null)
   const [picker, setPicker] = useState(false)
@@ -60,6 +61,7 @@ export default function WorkspacePage(): React.JSX.Element {
     detailPhotos: details.map((d) => d.path),
     notes,
     texture,
+    angles: views,
     engine: effectiveEngine,
     output: output ?? settings.output
   })
@@ -141,6 +143,7 @@ export default function WorkspacePage(): React.JSX.Element {
     setDetails([])
     setNotes('')
     setTexture(settings.generation.texture)
+    setViews(ANGLES.map((a) => a.code))
     setEngine('default')
     setOutput(null)
     setPreview(null)
@@ -275,6 +278,14 @@ export default function WorkspacePage(): React.JSX.Element {
                   <option value="detailed">Detailed (shows the weave)</option>
                 </select>
               </label>
+              <fieldset className="field">
+                <legend className="field-label">Views to make for each fabric</legend>
+                {ANGLES.map((a) => (
+                  <label key={a.code} className="check">
+                    <input type="checkbox" checked={views.includes(a.code)} onChange={(e) => setViews(e.target.checked ? [...views, a.code] : views.filter((v) => v !== a.code))} /> {a.name}
+                  </label>
+                ))}
+              </fieldset>
               <label className="field">
                 <span className="field-label">Made by</span>
                 <select value={engine} onChange={(e) => setEngine(e.target.value as typeof engine)}>

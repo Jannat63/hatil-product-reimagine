@@ -1,6 +1,6 @@
 import type { JobView, RetryKind, TaskView } from '../../../../shared/types.ts'
 import { ANGLES } from '../../../../shared/types.ts'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Badge, Btn, type Tone } from '../../components/ui.tsx'
 import { invoke } from '../../lib/api.ts'
 import { ImageDialog } from './ImageDialog.tsx'
@@ -19,6 +19,19 @@ export function taskName(t: TaskView): string {
   return `${t.angle} · ${t.fabricLabel}${t.version > 1 ? ` · v${t.version}` : ''}`
 }
 
+// Shows how long a picture has been in progress, so a slow PC never looks frozen.
+function Elapsed({ since }: { since: number | null }): React.JSX.Element | null {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  if (!since) return null
+  const sec = Math.max(0, Math.floor((now - since) / 1000))
+  const text = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+  return <small className="muted">{text}{sec > 300 ? ' · slow on this PC. Cancel and try a cloud engine.' : ''}</small>
+}
+
 export function TaskTile({ job, task, onOpen }: { job: JobView; task: TaskView; onOpen: (t: TaskView) => void }): React.JSX.Element {
   const [label, tone] = STATUS[task.status]
   const angle = ANGLES.find((a) => a.code === task.angle)
@@ -32,6 +45,7 @@ export function TaskTile({ job, task, onOpen }: { job: JobView; task: TaskView; 
       ) : (
         <div className="result-ph">
           <span>{label}</span>
+          {task.status === 'generating' && <Elapsed since={task.startedAt} />}
           {task.error && <small>{task.error}</small>}
           {task.status === 'failed' && (
             <Btn small onClick={() => void invoke('jobs:retry', { jobId: job.id, kind: 'initial', taskIds: [task.id], note: '' })}>

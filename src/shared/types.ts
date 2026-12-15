@@ -7,7 +7,7 @@ export type EngineKind = 'cloud' | 'local'
 export type Texture = 'soft' | 'natural' | 'detailed'
 export type LocalBackend = 'auto' | 'cuda' | 'vulkan' | 'rocm' | 'cpu'
 
-export type CloudProvider = 'openai' | 'gemini' | 'bfl' | 'custom'
+export type CloudProvider = 'openai' | 'gemini' | 'bfl' | 'cloudflare' | 'custom'
 
 export interface TeamSettings {
   // The name teammates see next to stock changes. Empty = the computer's user name.
@@ -32,6 +32,8 @@ export interface CloudSettings {
   openai: { model: string }
   gemini: { model: string }
   bfl: { model: string }
+  // Free daily allowance; the token is kept with the other keys, the account ID is not secret.
+  cloudflare: { model: string; accountId: string }
   // Any server that speaks the OpenAI image API (a gateway, or an engine you run yourself).
   custom: { baseUrl: string; model: string }
   quality: 'auto' | 'low' | 'medium' | 'high'
@@ -77,11 +79,11 @@ export interface Settings {
     texture: Texture
   }
   output: OutputSettings
-  ui: { theme: 'system' | 'light' | 'dark' }
+  ui: { theme: 'system' | 'light' | 'dark'; welcomed: boolean; checkUpdates: boolean }
   team: TeamSettings
 }
 
-export type SecretName = 'openai' | 'gemini' | 'bfl' | 'custom' | 'huggingface' | 'team'
+export type SecretName = 'openai' | 'gemini' | 'bfl' | 'cloudflare' | 'custom' | 'huggingface' | 'team'
 
 export interface KeyStatus {
   saved: boolean
@@ -355,6 +357,8 @@ export interface JobRequest {
   detailPhotos: string[]
   notes: string
   texture: Texture
+  // Which views to make for every fabric. When missing, all three are made.
+  angles?: Angle[]
   engine: EngineKind
   // Format for the saved pictures; when missing, the defaults from Settings are used.
   output?: OutputSettings
@@ -420,6 +424,7 @@ export interface TaskView {
   fidelity: FidelityResult | null
   createdAt: number
   finishedAt: number | null
+  startedAt: number | null
 }
 
 export interface JobFabricView {

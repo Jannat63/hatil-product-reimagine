@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Cloud, HardDrive, Info, Sliders, Users } from 'lucide-react'
 import { BRAND } from '../../../../shared/brand.ts'
-import { Card } from '../../components/ui.tsx'
+import { Btn, Card } from '../../components/ui.tsx'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { invoke, useAsync } from '../../lib/api.ts'
+import { useApp } from '../../lib/state.tsx'
 import { EngineTab } from './EngineTab.tsx'
 import { LocalModelsTab } from './LocalModels.tsx'
 import { StorageTab } from './StorageTab.tsx'
@@ -14,6 +15,7 @@ type Tab = 'engine' | 'local' | 'storage' | 'team' | 'about'
 function AboutTab(): React.JSX.Element {
   const info = useAsync(() => invoke('app:info', undefined), 'info')
   const d = info.data
+  const { settings, updateSettings } = useApp()
   return (
     <Card title={BRAND.name} eyebrow="ABOUT">
       <p className="muted">{BRAND.description}</p>
@@ -27,6 +29,11 @@ function AboutTab(): React.JSX.Element {
           <div><dt>Data folder</dt><dd className="mono">{d.dataDir}</dd></div>
         </dl>
       )}
+      <p className="muted">If something goes wrong, copy the diagnostics and send them to whoever is helping you. Keys and your Windows user name are removed.</p>
+      <label className="check">
+        <input type="checkbox" checked={settings.ui.checkUpdates} onChange={(e) => void updateSettings({ ui: { checkUpdates: e.target.checked } })} /> Check for updates automatically (contacts GitHub)
+      </label>
+      <Btn onClick={() => void invoke('app:diagnostics', undefined).then((t) => navigator.clipboard.writeText(t))}>Copy diagnostics</Btn>
     </Card>
   )
 }

@@ -83,8 +83,8 @@ export function ModelCard({ pack, states, recommendedVariant, onChanged }: { pac
 
       <div className="row wrap">
         {!installed && !activeGroup && (
-          <Btn kind="primary" disabled={busy} onClick={() => void run(() => invoke('models:download', { packId: pack.id, variantId: variant.id }))}>
-            {busy ? 'Preparing…' : resolved && resolved.missingBytes > 0 ? `Download (${fmtBytes(resolved.missingBytes)})` : 'Download'}
+          <Btn kind="primary" disabled={busy || recommendedVariant === ''} onClick={() => void run(() => invoke('models:download', { packId: pack.id, variantId: variant.id }))}>
+            {recommendedVariant === '' ? 'Needs more memory' : busy ? 'Preparing…' : resolved && resolved.missingBytes > 0 ? `Download (${fmtBytes(resolved.missingBytes)})` : 'Download'}
           </Btn>
         )}
         {activeGroup && (
