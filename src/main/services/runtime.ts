@@ -1,6 +1,6 @@
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import extract from 'extract-zip'
+import { unzip } from './unzip.ts'
 import type { DownloadItem, LocalBackend, RuntimeAsset, RuntimeStatus } from '../../shared/types.ts'
 import { RUNTIME_REPO } from '../../shared/catalog.ts'
 import { readJson, writeJson } from '../util/atomicJson.ts'
@@ -89,7 +89,7 @@ export class RuntimeService {
     patch({ state: 'extracting' })
     const target = join(this.runtimeDir, basename(dirname(item.destPath)))
     await mkdir(target, { recursive: true })
-    await extract(item.destPath, { dir: target })
+    await unzip(item.destPath, target)
     await rm(item.destPath, { force: true })
   }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import extract from 'extract-zip'
+import { unzip } from '../src/main/services/unzip.ts'
 import sharp from 'sharp'
 import { openDb } from '../src/main/db/db.ts'
 import { encode } from '../src/main/services/images.ts'
@@ -147,7 +147,7 @@ test('export: a picture can be converted to another format from its master, and 
     const zipPath = join(r.root, 'out.zip')
     await writeZip(zipPath, entries, [{ name: 'manifest.csv', data: Buffer.from(manifestCsv(r.jobs.manifestRows(r.jobs.outputDirOf(job.id)!)), 'utf8') }])
     const dest = join(r.root, 'unzipped')
-    await extract(zipPath, { dir: dest })
+    await unzip(zipPath, dest)
     const names = (await readdir(dest)).sort()
     assert.deepEqual(names, ['Sofa-3_HF-3_A1.jpg', 'Sofa-3_HF-3_A2.jpg', 'Sofa-3_HF-3_A3.jpg', 'manifest.csv'])
     assert.equal((await sharp(join(dest, names[0])).metadata()).format, 'jpeg')

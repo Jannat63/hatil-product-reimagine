@@ -5,7 +5,7 @@ Reweave includes or downloads the following. Each keeps its own licence.
 ## Shipped with the app
 - Electron (MIT), https://www.electronjs.org
 - sharp 0.35.6 (Apache-2.0), image processing
-- extract-zip 2.0.1 (BSD-2-Clause)
+- yauzl 2.10.0 (MIT), reads zip files
 - yazl 3.3.1 (MIT)
 - React and the other interface libraries in package.json; run `npm ls --omit=dev --all` for the full list.
 
