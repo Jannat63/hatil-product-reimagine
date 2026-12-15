@@ -7,6 +7,7 @@ import { AppProvider, useApp } from './lib/state.tsx'
 import HistoryPage from './pages/HistoryPage.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
 import SettingsPage from './pages/settings/SettingsPage.tsx'
+import { Welcome } from './pages/Welcome.tsx'
 import WorkspacePage from './pages/workspace/WorkspacePage.tsx'
 
 type Page = 'workspace' | 'library' | 'history' | 'settings'
@@ -56,6 +57,7 @@ function Shell(): React.JSX.Element {
           <EngineBadge />
         </header>
         <div className="content">
+          {!settings.ui.welcomed && <Welcome onDone={setPage} />}
           {/* Every page stays mounted so a half-filled job is not lost when you look at Settings. */}
           <div hidden={page !== 'workspace'}><WorkspacePage /></div>
           <div hidden={page !== 'library'}><LibraryPage /></div>

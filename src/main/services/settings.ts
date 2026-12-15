@@ -35,7 +35,7 @@ export function defaultSettings(): Settings {
     storage: { modelsDir: null, outputDir: null, libraryDir: null },
     generation: { concurrency: 1, texture: 'soft' },
     output: { format: 'webp', quality: 85, maxEdge: null },
-    ui: { theme: 'system' },
+    ui: { theme: 'system', welcomed: process.env['REWEAVE_E2E'] === '1' },
     team: { displayName: '', mode: 'off', serverUrl: '' }
   }
 }
