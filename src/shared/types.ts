@@ -420,6 +420,7 @@ export interface TaskView {
   fidelity: FidelityResult | null
   createdAt: number
   finishedAt: number | null
+  startedAt: number | null
 }
 
 export interface JobFabricView {

@@ -255,7 +255,8 @@ export class JobService {
       costUsd: (t.cost_usd as number | null) ?? null,
       fidelity: t.fidelity_json ? (JSON.parse(t.fidelity_json as string) as FidelityResult) : null,
       createdAt: t.created_at as number,
-      finishedAt: (t.finished_at as number | null) ?? null
+      finishedAt: (t.finished_at as number | null) ?? null,
+      startedAt: (t.started_at as number | null) ?? null
     }))
     return {
       id,
