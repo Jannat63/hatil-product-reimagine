@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { quadFor, renderLook, type DesignPart, type FabricPart, type Mask, type Point, type Raster } from '../../../../shared/exact.ts'
 import { bounds, brush, emptyMask, wand } from '../../../../shared/masks.ts'
 import { Banner, Btn, Card } from '../../components/ui.tsx'
+import { lookCode, orderSheetHtml } from '../../../../shared/orderSheet.ts'
+import { LibraryPicker } from './LibraryPicker.tsx'
+import { download, rasterToDataUrl, readRaster, shareCanvas } from './raster.ts'
 
 type Tool = 'wand' | 'brush' | 'eraser' | 'place'
 interface Part {
   id: number
   kind: 'sofa' | 'pillow'
+  title: string
   mask: Mask
   swatch: Raster | null
   swatchName: string
@@ -19,38 +23,22 @@ interface Part {
   dRot: number
   stitch: number
   thread: string | null
+  swatchCm: number | null // real width of the swatch picture
+  designCm: number | null // real width of the design on the cushion
 }
 const COLORS = ['#e4572e', '#2e86ab', '#3bb273', '#f2b134', '#9b5de5', '#ef476f', '#118ab2']
 const MAX_EDGE = 1400
 
-async function readRaster(file: File, channels: 3 | 4, maxEdge: number): Promise<Raster> {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const k = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height))
-  const w = Math.max(1, Math.round(bmp.width * k))
-  const h = Math.max(1, Math.round(bmp.height * k))
-  const ctx = new OffscreenCanvas(w, h).getContext('2d') as OffscreenCanvasRenderingContext2D
-  if (channels === 3) {
-    ctx.fillStyle = '#fff'
-    ctx.fillRect(0, 0, w, h)
-  }
-  ctx.drawImage(bmp, 0, 0, w, h)
-  const rgba = ctx.getImageData(0, 0, w, h).data
-  if (channels === 4) return { width: w, height: h, channels: 4, data: new Uint8ClampedArray(rgba) }
-  const data = new Uint8ClampedArray(w * h * 3)
-  for (let i = 0; i < w * h; i++) data.set([rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]], i * 3)
-  return { width: w, height: h, channels: 3, data }
-}
-
 const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]
 
-function build(photo: Raster, parts: Part[]): Raster {
+function build(photo: Raster, parts: Part[], pxPerCm: number | null): Raster {
   const fabrics: FabricPart[] = []
   const designs: DesignPart[] = []
   for (const p of parts) {
-    if (p.swatch) fabrics.push({ mask: p.mask, swatch: p.swatch, tilePx: (photo.width * p.tile) / 100, rotationDeg: p.fabricRot })
+    if (p.swatch) fabrics.push({ mask: p.mask, swatch: p.swatch, tilePx: p.swatchCm && pxPerCm ? p.swatchCm * pxPerCm : (photo.width * p.tile) / 100, rotationDeg: p.fabricRot })
     const b = bounds(p.mask)
     if (p.design && b) {
-      const wPx = ((b.maxX - b.minX + 1) * p.size) / 100
+      const wPx = p.designCm && pxPerCm ? p.designCm * pxPerCm : ((b.maxX - b.minX + 1) * p.size) / 100
       const hPx = (wPx * p.design.height) / p.design.width
       designs.push({ mask: p.mask, design: p.design, quad: quadFor(p.center?.x ?? b.cx, p.center?.y ?? b.cy, wPx, hPx, p.dRot), stitch: p.stitch / 100, recolor: p.thread ? hex(p.thread) : undefined })
     }
@@ -69,16 +57,21 @@ export default function StudioPage(): React.JSX.Element {
   const [showResult, setShowResult] = useState(false)
   const [rev, setRev] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [name, setName] = useState('')
+  const [productCm, setProductCm] = useState<number | null>(null)
+  const [compare, setCompare] = useState(false)
+  const [split, setSplit] = useState(50)
   const drag = useRef<Point | null>(null)
   const history = useRef<{ id: number; data: Uint8Array }[]>([])
   const nextId = useRef(1)
   const part = parts.find((p) => p.id === sel) ?? null
   const touch = (): void => setRev((r) => r + 1)
 
-  const newPart = (kind: Part['kind'], w: number, h: number): Part => ({ id: nextId.current++, kind, mask: emptyMask(w, h), swatch: null, swatchName: '', tile: 12, fabricRot: 0, design: null, designName: '', center: null, size: 55, dRot: 0, stitch: 60, thread: null })
+  const newPart = (kind: Part['kind'], w: number, h: number, title = 'Sofa'): Part => ({ id: nextId.current++, kind, title, mask: emptyMask(w, h), swatch: null, swatchName: '', tile: 12, fabricRot: 0, design: null, designName: '', center: null, size: 55, dRot: 0, stitch: 60, thread: null, swatchCm: null, designCm: null })
   const add = (kind: Part['kind']): void => {
     if (!photo) return
-    const p = newPart(kind, photo.width, photo.height)
+    const others = parts.filter((x) => x.kind === 'sofa').length
+    const p = newPart(kind, photo.width, photo.height, others === 0 ? 'Sofa' : `Part ${others + 1}`)
     setParts((ps) => [...ps, p])
     setSel(p.id)
     setShowResult(false)
@@ -88,8 +81,20 @@ export default function StudioPage(): React.JSX.Element {
     const r = await readRaster(f, 3, MAX_EDGE)
     const sofa = newPart('sofa', r.width, r.height)
     setPhoto(r)
+    setName((n) => n || f.name.replace(/\.[^.]+$/, ''))
     setParts([sofa])
     setSel(sofa.id)
+    setShowResult(false)
+    history.current = []
+  }
+  // A new photo (another angle or product) that starts with the same fabrics and designs, with parts still to outline.
+  const nextPhoto = async (f: File | undefined): Promise<void> => {
+    if (!f) return
+    const r = await readRaster(f, 3, MAX_EDGE)
+    const carried = parts.map((p) => ({ ...p, id: nextId.current++, mask: emptyMask(r.width, r.height), center: null }))
+    setPhoto(r)
+    setParts(carried)
+    setSel(carried[0]?.id ?? 0)
     setShowResult(false)
     history.current = []
   }
@@ -97,7 +102,10 @@ export default function StudioPage(): React.JSX.Element {
     if (part) setParts((ps) => ps.map((p) => (p.id === part.id ? { ...p, ...patch } : p)))
   }
   const pillows = parts.filter((p) => p.kind === 'pillow')
-  const label = (p: Part): string => (p.kind === 'sofa' ? 'Sofa' : `P${pillows.indexOf(p) + 1}`)
+  const refPart = parts.find((p) => p.kind === 'sofa' && bounds(p.mask))
+  const refBounds = refPart ? bounds(refPart.mask) : null
+  const pxPerCm = productCm && refBounds ? (refBounds.maxX - refBounds.minX + 1) / productCm : null
+  const label = (p: Part): string => (p.kind === 'sofa' ? p.title || 'Part' : `P${pillows.indexOf(p) + 1}`)
 
   // Draw: the photo (or the result) with the outlines tinted on top.
   useEffect(() => {
@@ -105,7 +113,13 @@ export default function StudioPage(): React.JSX.Element {
     if (!c || !photo) return
     setBusy(showResult)
     const id = window.setTimeout(() => {
-      const base = showResult ? build(photo, parts) : photo
+      let base = showResult ? build(photo, parts, pxPerCm) : photo
+      const cut = Math.round((photo.width * split) / 100)
+      if (showResult && compare) {
+        const mixed = new Uint8ClampedArray(base.data)
+        for (let y = 0; y < photo.height; y++) mixed.set(photo.data.subarray(y * photo.width * 3, (y * photo.width + cut) * 3), y * photo.width * 3)
+        base = { ...base, data: mixed }
+      }
       c.width = photo.width
       c.height = photo.height
       const img = new ImageData(photo.width, photo.height)
@@ -119,6 +133,10 @@ export default function StudioPage(): React.JSX.Element {
         })
       const ctx = c.getContext('2d') as CanvasRenderingContext2D
       ctx.putImageData(img, 0, 0)
+      if (showResult && compare) {
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(cut - 1, 0, 2, photo.height)
+      }
       if (!showResult && part?.center) {
         ctx.strokeStyle = '#fff'
         ctx.lineWidth = 2
@@ -127,7 +145,7 @@ export default function StudioPage(): React.JSX.Element {
       setBusy(false)
     }, 20)
     return () => window.clearTimeout(id)
-  }, [photo, parts, sel, showResult, rev, part?.center])
+  }, [photo, parts, sel, showResult, rev, part?.center, pxPerCm, compare, split])
 
   const at = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -175,6 +193,19 @@ export default function StudioPage(): React.JSX.Element {
       setTimeout(() => URL.revokeObjectURL(a.href), 5000)
     })
   }
+  const rows = parts.map((p) => ({ part: label(p), fabric: p.swatchName || 'not changed', fabricCm: p.swatchCm, design: p.design ? p.designName : 'none', designSize: p.design ? (p.designCm && pxPerCm ? `${p.designCm} cm wide` : `${p.size}% of the pillow`) : '-', thread: p.design ? (p.thread ?? 'as in the file') : '-' }))
+  const code = lookCode({ name, rows, productCm })
+  const safe = (name || 'look').replace(/[^\w.-]+/g, '-').slice(0, 40)
+  const saveSheet = (): void => {
+    if (!photo) return
+    const html = orderSheetHtml({ name, code, date: new Date().toLocaleDateString(), sofaCm: productCm, rows, before: rasterToDataUrl(photo, 'image/jpeg', 0.85), after: rasterToDataUrl(build(photo, parts, pxPerCm), 'image/jpeg', 0.85) })
+    download(new Blob([html], { type: 'text/html' }), `${safe}-${code}.html`)
+  }
+  const saveShare = (): void => {
+    if (!photo) return
+    const lines = [`${name || 'Product'} · ${code}`, ...parts.filter((p) => p.swatchName).map((p) => `${label(p)}: ${p.swatchName.replace(/\.[^.]+$/, '')}${p.design ? ` + ${p.designName.replace(/\.[^.]+$/, '')} embroidery` : ''}`)]
+    shareCanvas(photo, build(photo, parts, pxPerCm), lines).toBlob((b) => b && download(b, `${safe}-${code}.png`))
+  }
   const slider = (name: string, v: number, min: number, max: number, set: (n: number) => void): React.JSX.Element => (
     <label className="field">
       <span className="field-label">{name}: {v}</span>
@@ -192,6 +223,18 @@ export default function StudioPage(): React.JSX.Element {
         <input type="file" accept="image/*" onChange={(e) => void openPhoto(e.target.files?.[0])} />
       </label>
       {photo && (
+        <label className="field">
+          <span className="field-label">Another photo of this product, keeping the same fabrics and designs (you outline the parts again)</span>
+          <input type="file" accept="image/*" onChange={(e) => void nextPhoto(e.target.files?.[0])} />
+        </label>
+      )}
+      {photo && (
+        <div className="grid-2">
+          <label className="field"><span className="field-label">Product name or code</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span className="field-label">Sofa width in cm (optional: for true-size patterns)</span><input type="number" min={30} max={600} value={productCm ?? ''} onChange={(e) => setProductCm(e.target.value ? Number(e.target.value) : null)} />{productCm && !refBounds && <small className="muted">Outline the sofa to use this.</small>}</label>
+        </div>
+      )}
+      {photo && (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           <div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
@@ -199,6 +242,15 @@ export default function StudioPage(): React.JSX.Element {
               <Btn kind={showResult ? 'primary' : 'secondary'} onClick={() => setShowResult(true)}>{busy && showResult ? 'Working…' : 'Show result'}</Btn>
               {showResult && <Btn onClick={save}>Save picture</Btn>}
             </div>
+            {showResult && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                <label className="check"><input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> Compare with original</label>
+                {compare && <input type="range" min={0} max={100} value={split} onChange={(e) => setSplit(Number(e.target.value))} aria-label="Before and after divider" />}
+                <Btn onClick={saveShare}>Share picture</Btn>
+                <Btn onClick={saveSheet}>Order sheet</Btn>
+                <small className="muted">Look {code}</small>
+              </div>
+            )}
             <canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={() => (drag.current = null)} style={{ maxWidth: '100%', cursor: showResult ? 'default' : 'crosshair', borderRadius: 8 }} />
           </div>
           <div>
@@ -210,13 +262,14 @@ export default function StudioPage(): React.JSX.Element {
                   </Btn>
                 ))}
                 <Btn onClick={() => add('pillow')}>+ Pillow</Btn>
-                <Btn onClick={() => add('sofa')}>+ Other part</Btn>
+                <Btn onClick={() => add('sofa')}>+ Wood, legs or other part</Btn>
                 {part && parts.length > 1 && <Btn kind="quiet" onClick={() => { setParts((ps) => ps.filter((p) => p.id !== part.id)); setSel(parts.find((p) => p.id !== part.id)?.id ?? 0) }}>Remove {label(part)}</Btn>}
               </div>
             </Card>
             {part && (
               <>
                 <Card title={`3. Outline ${label(part)}`}>
+                  {part.kind === 'sofa' && <label className="field"><span className="field-label">Part name</span><input value={part.title} onChange={(e) => change({ title: e.target.value })} /></label>}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {(['wand', 'brush', 'eraser'] as const).map((t) => <Btn key={t} kind={tool === t ? 'primary' : 'secondary'} onClick={() => setTool(t)}>{t === 'wand' ? 'Click to select' : t === 'brush' ? 'Brush' : 'Eraser'}</Btn>)}
                     {part.design && <Btn kind={tool === 'place' ? 'primary' : 'secondary'} onClick={() => setTool('place')}>Place design</Btn>}
@@ -228,14 +281,17 @@ export default function StudioPage(): React.JSX.Element {
                 </Card>
                 <Card title={`4. Fabric for ${label(part)}`}>
                   <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readRaster(f, 3, 512).then((r) => change({ swatch: r, swatchName: f.name })) }} />
-                  {part.swatch && (<>{slider('Swatch width (% of photo)', part.tile, 2, 60, (n) => change({ tile: n }))}{slider('Weave direction (°)', part.fabricRot, -90, 90, (n) => change({ fabricRot: n }))}</>)}
+                  <LibraryPicker kind="fabric" current={part.swatch} currentName={part.swatchName} onPick={(r, n) => change({ swatch: r, swatchName: n })} />
+                  {part.swatch && (<>{pxPerCm ? <label className="field"><span className="field-label">Swatch picture width in real cm</span><input type="number" min={1} max={300} value={part.swatchCm ?? ''} onChange={(e) => change({ swatchCm: e.target.value ? Number(e.target.value) : null })} /></label> : slider('Swatch width (% of photo)', part.tile, 2, 60, (n) => change({ tile: n }))}{slider('Weave direction (°)', part.fabricRot, -90, 90, (n) => change({ fabricRot: n }))}</>)}
                 </Card>
                 {part.kind === 'pillow' && (
                   <Card title={`5. Embroidery on ${label(part)}`}>
                     <input type="file" accept="image/png,image/webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readRaster(f, 4, 600).then((r) => change({ design: r, designName: f.name })) }} />
                     <p className="muted">Use a PNG with a transparent background.</p>
+                    <LibraryPicker kind="design" current={part.design} currentName={part.designName} onPick={(r, n) => change({ design: r, designName: n })} />
                     {part.design && (<>
-                      {slider('Design size (% of pillow)', part.size, 10, 150, (n) => change({ size: n }))}
+                      {pxPerCm ? <label className="field"><span className="field-label">Design width in real cm</span><input type="number" min={1} max={200} value={part.designCm ?? ''} onChange={(e) => change({ designCm: e.target.value ? Number(e.target.value) : null })} /></label> : null}
+                      {part.designCm && pxPerCm ? null : slider('Design size (% of pillow)', part.size, 10, 150, (n) => change({ size: n }))}
                       {slider('Rotation (°)', part.dRot, -180, 180, (n) => change({ dRot: n }))}
                       {slider('Thread texture', part.stitch, 0, 100, (n) => change({ stitch: n }))}
                       <label className="check"><input type="checkbox" checked={part.thread !== null} onChange={(e) => change({ thread: e.target.checked ? '#c9a24a' : null })} /> One thread colour {part.thread && <input type="color" value={part.thread} onChange={(e) => change({ thread: e.target.value })} />}</label>
