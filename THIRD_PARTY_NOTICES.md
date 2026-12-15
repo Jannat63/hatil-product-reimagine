@@ -13,4 +13,4 @@ Reweave includes or downloads the following. Each keeps its own licence.
 - stable-diffusion.cpp (MIT), the local engine: https://github.com/leejet/stable-diffusion.cpp
 - Image models and text models for the local engine. Each model has its own licence on its Hugging Face page; read it before you use pictures commercially.
 
-Cloud services (OpenAI, Google, Black Forest Labs and others) are used through the user's own account and are covered by those providers' terms.
+Cloud services (OpenAI, Google, Black Forest Labs, Cloudflare and others) are used through the user's own account and are covered by those providers' terms.

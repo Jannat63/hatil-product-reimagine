@@ -12,6 +12,7 @@ export function defaultSettings(): Settings {
       openai: { model: '' },
       gemini: { model: '' },
       bfl: { model: 'flux-2-pro' },
+      cloudflare: { model: '@cf/black-forest-labs/flux-2-klein-4b', accountId: '' },
       custom: { baseUrl: '', model: '' },
       quality: 'medium',
       size: '1024x1024',
@@ -80,7 +81,8 @@ export function validate(s: Settings): Settings {
   s.team.displayName = s.team.displayName.trim().slice(0, 40)
   s.team.serverUrl = s.team.serverUrl.trim().replace(/\/+$/, '')
   if (!['off', 'server'].includes(s.team.mode)) s.team.mode = 'off'
-  if (!['openai', 'gemini', 'bfl', 'custom'].includes(s.cloud.provider)) s.cloud.provider = 'openai'
+  if (!['openai', 'gemini', 'bfl', 'cloudflare', 'custom'].includes(s.cloud.provider)) s.cloud.provider = 'openai'
+  s.cloud.cloudflare.accountId = s.cloud.cloudflare.accountId.trim().slice(0, 64)
   s.cloud.custom.baseUrl = s.cloud.custom.baseUrl.trim().replace(/\/+$/, '')
   s.local.externalUrl = s.local.externalUrl.trim().replace(/\/+$/, '')
   if (s.local.steps !== null && !(s.local.steps >= 1 && s.local.steps <= 200)) s.local.steps = null

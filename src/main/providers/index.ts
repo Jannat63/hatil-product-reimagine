@@ -1,3 +1,4 @@
+import { CloudflareProvider } from './cloudflare.ts'
 import { LocalJobProvider } from './localJobs.ts'
 import type { Settings } from '../../shared/types.ts'
 import { providerInfo } from '../../shared/providers.ts'
@@ -18,6 +19,8 @@ export function createCloudProvider(cloud: Settings['cloud'], apiKey: string | n
       return new GeminiProvider({ apiKey, model: cloud.gemini.model, fetchImpl })
     case 'bfl':
       return new BflProvider({ apiKey, model: cloud.bfl.model, fetchImpl })
+    case 'cloudflare':
+      return new CloudflareProvider({ apiKey, accountId: cloud.cloudflare.accountId, model: cloud.cloudflare.model, fetchImpl })
     case 'custom': {
       if (!cloud.custom.baseUrl) throw new ProviderError('bad-request', 'Enter the server address first.')
       return new OpenAICompatible({ baseUrl: cloud.custom.baseUrl, apiKey, model: cloud.custom.model, flavor: 'compatible', label: info.label, maxReferenceImages: info.maxReferenceImages, fetchImpl })

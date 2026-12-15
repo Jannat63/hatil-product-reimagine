@@ -4,7 +4,7 @@ import { providerInfo } from '../../shared/providers.ts'
 
 export interface EngineProbe {
   settings: Settings
-  hasKey(name: 'openai' | 'gemini' | 'bfl' | 'custom'): Promise<boolean>
+  hasKey(name: 'openai' | 'gemini' | 'bfl' | 'cloudflare' | 'custom'): Promise<boolean>
   runtimeInstalled(): Promise<boolean>
   variantInstalled(packId: string, variantId: string): Promise<boolean>
   anyVariantInstalled(packId: string): Promise<string | null>
@@ -33,8 +33,9 @@ export async function describeEngine(kind: EngineKind, probe: EngineProbe): Prom
     if (s.cloud.provider === 'custom' && !s.cloud.custom.baseUrl) problems.push('Enter the server address in Settings, then Image engine.')
     if (!model && s.cloud.provider !== 'custom') problems.push('Choose a model in Settings, then Image engine.')
     let maxRef = info.maxReferenceImages
+    if (s.cloud.provider === 'cloudflare' && !s.cloud.cloudflare.accountId) problems.push('Enter your Cloudflare Account ID in Settings, then Image engine.')
     if (s.cloud.provider === 'bfl') maxRef = /klein/i.test(model) ? 4 : /flux-3/i.test(model) ? 10 : 8
-    return { kind, label: `${info.label}${model ? ` · ${model}` : ''}`, model, maxReferenceImages: maxRef, maxEdge: 2048, problems, free: false }
+    return { kind, label: `${info.label}${model ? ` · ${model}` : ''}`, model, maxReferenceImages: maxRef, maxEdge: s.cloud.provider === 'cloudflare' ? 504 : 2048, problems, free: s.cloud.provider === 'cloudflare' }
   }
 
   const l = s.local
