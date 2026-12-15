@@ -37,6 +37,7 @@ export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartia
 
 export interface Channels {
   'app:info': { req: void; res: AppInfo }
+  'app:diagnostics': { req: void; res: string }
   'settings:get': { req: void; res: Settings }
   'settings:update': { req: DeepPartial<Settings>; res: Settings }
   'keys:status': { req: void; res: KeyStatuses }

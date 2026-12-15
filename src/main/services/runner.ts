@@ -1,3 +1,4 @@
+import { log } from './log.ts'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import type { Settings } from '../../shared/types.ts'
@@ -233,6 +234,7 @@ export class JobRunner {
       } else {
         const message = error instanceof ProviderError ? error.message : `Something went wrong: ${error instanceof Error ? error.message : String(error)}`
         this.d.jobs.setFailed(taskId, message)
+        log('error', `Task ${taskId} failed: ${message}`)
         // A rejected key or an empty account will fail every image, so stop before wasting more requests.
         if (error instanceof ProviderError && (error.kind === 'auth' || error.kind === 'billing')) {
           this.d.jobs.failQueued(jobId, `Not started: ${message}`)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Cloud, HardDrive, Info, Sliders, Users } from 'lucide-react'
 import { BRAND } from '../../../../shared/brand.ts'
-import { Card } from '../../components/ui.tsx'
+import { Btn, Card } from '../../components/ui.tsx'
 import { PageHeader } from '../../components/PageHeader.tsx'
 import { invoke, useAsync } from '../../lib/api.ts'
 import { EngineTab } from './EngineTab.tsx'
@@ -27,6 +27,8 @@ function AboutTab(): React.JSX.Element {
           <div><dt>Data folder</dt><dd className="mono">{d.dataDir}</dd></div>
         </dl>
       )}
+      <p className="muted">If something goes wrong, copy the diagnostics and send them to whoever is helping you. Keys and your Windows user name are removed.</p>
+      <Btn onClick={() => void invoke('app:diagnostics', undefined).then((t) => navigator.clipboard.writeText(t))}>Copy diagnostics</Btn>
     </Card>
   )
 }
