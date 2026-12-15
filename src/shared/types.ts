@@ -79,7 +79,7 @@ export interface Settings {
     texture: Texture
   }
   output: OutputSettings
-  ui: { theme: 'system' | 'light' | 'dark'; welcomed: boolean }
+  ui: { theme: 'system' | 'light' | 'dark'; welcomed: boolean; checkUpdates: boolean }
   team: TeamSettings
 }
 

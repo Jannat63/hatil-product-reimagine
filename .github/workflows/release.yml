@@ -26,4 +26,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${{ github.ref_name }}" release/*.exe --title "Reweave ${{ github.ref_name }}" --generate-notes
+        run: gh release create "${{ github.ref_name }}" release/*.exe release/latest.yml release/*.blockmap --title "Reweave ${{ github.ref_name }}" --generate-notes

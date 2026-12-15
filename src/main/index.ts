@@ -1,3 +1,4 @@
+import { startUpdates } from './services/updater.ts'
 import { initLog, installCrashLogging, log } from './services/log.ts'
 import { app, BrowserWindow, Menu, net, protocol, safeStorage, session, shell } from 'electron'
 import { pathToFileURL } from 'node:url'
@@ -258,6 +259,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     registerIpc(services, () => mainWindow)
     createWindow()
+    void startUpdates(services.settings.get().ui.checkUpdates && !isE2E, () => mainWindow)
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
