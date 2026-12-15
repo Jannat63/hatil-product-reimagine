@@ -36,6 +36,11 @@ function rows<T>(stmt: ReturnType<Db['prepare']>, ...params: (string | number | 
   return stmt.all(...params) as unknown as T[]
 }
 
+// The views the person asked for; all three when they did not choose.
+function wantedAngles(req: { angles?: Angle[] }): (typeof ANGLES)[number][] {
+  return ANGLES.filter((a) => !req.angles || req.angles.includes(a.code))
+}
+
 export class JobService {
   private readonly d: JobDeps
 
@@ -104,7 +109,7 @@ export class JobService {
     }
 
     const tagged = req.photos.map((p) => ({ angle: p.angle }))
-    const angles = ANGLES.map((a) => {
+    const angles = wantedAngles(req).map((a) => {
       const pick = pickBase(a.code, tagged)
       return { angle: a.code, photoName: pick ? basename(req.photos[pick.index].path) : null, draft: pick ? pick.draft : true }
     })
@@ -115,7 +120,7 @@ export class JobService {
         if (p.angle) seen.add(p.angle)
       }
       const drafts = angles.filter((a) => a.draft)
-      if (drafts.length === 3) warnings.push('No photo is tagged with an angle, so all images will be reconstructed drafts. Tag the photos with their angle for the best match.')
+      if (drafts.length === angles.length && angles.length > 1) warnings.push('No photo is tagged with an angle, so all images will be reconstructed drafts. Tag the photos with their angle for the best match.')
       else if (drafts.length > 0) warnings.push(`${drafts.map((d) => d.angle).join(' and ')} will be reconstructed drafts because no photo is tagged with that angle. Check them against the real product before using them.`)
       const room = Math.max(0, engine.maxReferenceImages - 2)
       const extras = req.detailPhotos.length + req.photos.filter((p) => !p.angle).length
@@ -126,7 +131,8 @@ export class JobService {
     for (const f of fabrics) {
       for (const a of angles) tasks.push({ angle: a.angle, fabricLabel: f.label, draft: a.draft, basePhotoName: a.photoName ?? '' })
     }
-    const imageCount = req.fabrics.length * 3
+    if (angles.length === 0) errors.push('Choose at least one view to make.')
+    const imageCount = req.fabrics.length * angles.length
     const s = this.d.getSettings()
     let estimatedCostUsd: number | null = null
     let costNote = ''
@@ -212,7 +218,7 @@ export class JobService {
         for (const f of savedFabrics) addFabric.run(f.id, id, f.label, f.file, f.libraryId, f.avg?.[0] ?? null, f.avg?.[1] ?? null, f.avg?.[2] ?? null, f.ord)
         const addTask = this.d.db.prepare("INSERT INTO tasks (id, job_id, fabric_id, angle, version, kind, status, draft, base_photo_id, created_at) VALUES (?,?,?,?,1,'initial','queued',?,?,?)")
         for (const f of savedFabrics) {
-          for (const a of ANGLES) {
+          for (const a of wantedAngles(req)) {
             const pick = pickBase(a.code, mains.map((m) => ({ angle: m.angle })))
             if (!pick) continue
             addTask.run(newId(), id, f.id, a.code, pick.draft ? 1 : 0, mains[pick.index].id, now)

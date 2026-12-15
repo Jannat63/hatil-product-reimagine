@@ -355,6 +355,8 @@ export interface JobRequest {
   detailPhotos: string[]
   notes: string
   texture: Texture
+  // Which views to make for every fabric. When missing, all three are made.
+  angles?: Angle[]
   engine: EngineKind
   // Format for the saved pictures; when missing, the defaults from Settings are used.
   output?: OutputSettings
