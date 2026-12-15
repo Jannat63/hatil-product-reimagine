@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyDesign, applyFabric, decode, encodePng, quadFor, renderLook, type Mask, type Raster } from '../src/main/exact/exact.ts'
+import { decode, encodePng } from '../src/main/exact/io.ts'
+import { applyDesign, applyFabric, quadFor, renderLook, type Mask, type Raster } from '../src/shared/exact.ts'
 
 const solid = (w: number, h: number, rgb: number[], ch: 3 | 4 = 3): Raster => {
   const data = new Uint8ClampedArray(w * h * ch)
