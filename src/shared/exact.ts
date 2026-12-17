@@ -12,7 +12,10 @@ export interface FabricPart {
   swatch: Raster // 3 channels
   tilePx: number // how wide one copy of the swatch appears in the photo
   rotationDeg?: number // direction of the weave
-  contrast?: number // 1 keeps the photo's folds as they are
+  contrast?: number // 1 keeps the photo's folds as they are; more makes them stronger
+  brightness?: number // 1 leaves the swatch as it is
+  warmth?: number // -1 cooler to 1 warmer
+  mirror?: boolean // mirror the swatch at its edges, which hides seams
 }
 export interface DesignPart {
   mask: Mask
@@ -21,6 +24,7 @@ export interface DesignPart {
   stitch?: number // 0 to 1, how strongly the thread texture shows
   recolor?: [number, number, number] // thread colour for one-colour designs
   opacity?: number
+  flip?: boolean
 }
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v)
@@ -84,15 +88,21 @@ function feather(mask: Mask): Float32Array {
   return out
 }
 
-function sampleWrap(r: Raster, u: number, v: number, o: number[]): void {
+const foldIndex = (n: number, size: number): number => {
+  const m = mod(n, size * 2)
+  return m < size ? m : size * 2 - 1 - m
+}
+
+function sampleWrap(r: Raster, u: number, v: number, o: number[], mirror = false): void {
+  const ix = mirror ? foldIndex : mod
   const x0 = Math.floor(u)
   const y0 = Math.floor(v)
   const fx = u - x0
   const fy = v - y0
-  const xa = mod(x0, r.width)
-  const xb = mod(x0 + 1, r.width)
-  const ya = mod(y0, r.height)
-  const yb = mod(y0 + 1, r.height)
+  const xa = ix(x0, r.width)
+  const xb = ix(x0 + 1, r.width)
+  const ya = ix(y0, r.height)
+  const yb = ix(y0 + 1, r.height)
   for (let c = 0; c < 3; c++) {
     const p = (x: number, y: number): number => r.data[(y * r.width + x) * r.channels + c]
     o[c] = (p(xa, ya) * (1 - fx) + p(xb, ya) * fx) * (1 - fy) + (p(xa, yb) * (1 - fx) + p(xb, yb) * fx) * fy
@@ -111,12 +121,17 @@ export function applyFabric(out: Raster, original: Raster, p: FabricPart): void 
   const sin = Math.sin(th)
   const k = p.swatch.width / Math.max(1, p.tilePx)
   const px = [0, 0, 0]
+  const gain = p.brightness ?? 1
+  const warm = p.warmth ?? 0
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
       const a = A[i]
       if (a <= 0) continue
-      sampleWrap(p.swatch, (x * cos + y * sin) * k, (-x * sin + y * cos) * k, px)
+      sampleWrap(p.swatch, (x * cos + y * sin) * k, (-x * sin + y * cos) * k, px, p.mirror)
+      px[0] *= gain * (1 + 0.12 * warm)
+      px[1] *= gain
+      px[2] *= gain * (1 - 0.12 * warm)
       for (let c = 0; c < 3; c++) out.data[i * 3 + c] = out.data[i * 3 + c] * (1 - a) + clamp(px[c] * S[i], 0, 255) * a
     }
 }
@@ -169,7 +184,8 @@ export function applyDesign(out: Raster, original: Raster, p: DesignPart): void 
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const t = inv[6] * x + inv[7] * y + inv[8]
-      const u = (inv[0] * x + inv[1] * y + inv[2]) / t
+      const u0 = (inv[0] * x + inv[1] * y + inv[2]) / t
+      const u = p.flip ? 1 - u0 : u0
       const v = (inv[3] * x + inv[4] * y + inv[5]) / t
       if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue
       const fx = u * (d.width - 1), fy = v * (d.height - 1)

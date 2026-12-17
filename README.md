@@ -38,3 +38,6 @@ npm run dist       # build the Windows installer and portable exe into ./release
 - The interface is sandboxed with no Node access; it can only call the small API in `src/preload`.
 - API keys are handled only in the main process and stored encrypted with Windows' built-in protection.
 - Never commit keys or tokens. `.env` files are git-ignored.
+
+---
+Created by [Ahsan Jannat](https://github.com/Jannat63).

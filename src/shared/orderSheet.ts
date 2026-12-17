@@ -1,5 +1,5 @@
 export interface SheetRow { part: string; fabric: string; fabricCm: number | null; design: string; designSize: string; thread: string }
-export interface SheetInput { name: string; code: string; date: string; before: string; after: string; sofaCm: number | null; rows: SheetRow[] }
+export interface SheetInput { name: string; code: string; date: string; before: string; after: string; sofaCm: number | null; rows: SheetRow[]; contact?: string; logo?: string; customer?: string; delivery?: string; notes?: string }
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
 
@@ -20,8 +20,9 @@ export function orderSheetHtml(i: SheetInput): string {
 .pics{display:flex;gap:16px;margin:16px 0}.pics figure{margin:0;flex:1}.pics img{width:100%;border-radius:6px}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f3f3f3}
 @media print{body{margin:10mm}}</style></head><body>
-<h1>${esc(i.name || 'Order sheet')}</h1><small>Look ${esc(i.code)} · ${esc(i.date)}${i.sofaCm ? ` · sofa width ${i.sofaCm} cm` : ''}</small>
+${i.logo ? `<img src="${esc(i.logo)}" alt="" style="max-height:48px;float:right">` : ''}<h1>${esc(i.name || 'Order sheet')}</h1>${i.contact ? `<div><small>${esc(i.contact)}</small></div>` : ''}<small>Look ${esc(i.code)} · ${esc(i.date)}${i.sofaCm ? ` · sofa width ${i.sofaCm} cm` : ''}</small>
 <div class="pics"><figure><img src="${esc(i.before)}" alt="Before"><figcaption>Before</figcaption></figure><figure><img src="${esc(i.after)}" alt="After"><figcaption>After</figcaption></figure></div>
 <table><thead><tr><th>Part</th><th>Fabric</th><th>Embroidery design</th><th>Design size</th><th>Thread</th></tr></thead><tbody>${rows}</tbody></table>
+${i.customer || i.delivery ? `<p><b>Customer:</b> ${esc(i.customer ?? '')} &nbsp; <b>Delivery:</b> ${esc(i.delivery ?? '')}</p>` : ''}${i.notes ? `<p><b>Notes:</b> ${esc(i.notes).replace(/\n/g, '<br>')}</p>` : ''}
 <p><small>A picture made on a screen is a guide. Colours can look different on paper and on other screens. Confirm with a physical sample.</small></p></body></html>`
 }

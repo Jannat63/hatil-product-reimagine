@@ -55,3 +55,21 @@ test('pictures can be read and written', async () => {
   assert.equal(back.width, 6)
   assert.deepEqual(px(back, 3, 2), [10, 20, 30])
 })
+
+test('mirror tiling, brightness, warmth and flip are applied', () => {
+  const W = 40
+  const photo = solid(W, W, [150, 150, 150])
+  const swatch = solid(4, 2, [100, 100, 100])
+  swatch.data.set([255, 255, 255], 0) // one bright pixel so tiling shows
+  const all = maskOf(W, W, () => true)
+  const a = renderLook(photo, [{ mask: all, swatch, tilePx: 16, brightness: 1 }], [])
+  const b = renderLook(photo, [{ mask: all, swatch, tilePx: 16, brightness: 1.5, warmth: 1, mirror: true }], [])
+  assert.ok(px(b, 20, 20)[0] > px(a, 20, 20)[0], 'brighter and warmer')
+  assert.ok(px(b, 20, 20)[0] > px(b, 20, 20)[2], 'warm means more red than blue')
+  const design = solid(10, 10, [10, 10, 10], 4)
+  design.data.set([250, 0, 0], 0) // red only in the top-left pixel of the design
+  const plain = solid(W, W, [180, 180, 180])
+  const normal = renderLook(plain, [], [{ mask: all, design, quad: quadFor(20, 20, 20, 20), stitch: 0 }])
+  const flipped = renderLook(plain, [], [{ mask: all, design, quad: quadFor(20, 20, 20, 20), stitch: 0, flip: true }])
+  assert.notDeepEqual(px(normal, 11, 11), px(flipped, 11, 11))
+})

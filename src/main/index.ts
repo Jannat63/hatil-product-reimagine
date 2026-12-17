@@ -1,3 +1,4 @@
+import { loadWindowState, trackWindowState } from './services/windowState.ts'
 import { startUpdates } from './services/updater.ts'
 import { initLog, installCrashLogging, log } from './services/log.ts'
 import { app, BrowserWindow, Menu, net, protocol, safeStorage, session, shell } from 'electron'
@@ -135,9 +136,13 @@ async function buildServices(): Promise<Services> {
 }
 
 function createWindow(): void {
+  const stateFile = join(app.getPath('userData'), 'window.json')
+  const state = loadWindowState(stateFile, { width: 1280, height: 820 })
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: state.width,
+    height: state.height,
+    x: state.x,
+    y: state.y,
     minWidth: 1024,
     minHeight: 680,
     show: false,
@@ -152,6 +157,8 @@ function createWindow(): void {
     }
   })
 
+  if (state.maximized) mainWindow.maximize()
+  trackWindowState(mainWindow, stateFile)
   mainWindow.once('ready-to-show', () => mainWindow?.show())
   mainWindow.on('closed', () => {
     mainWindow = null

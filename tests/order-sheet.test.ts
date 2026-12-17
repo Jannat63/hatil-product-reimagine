@@ -9,8 +9,8 @@ test('the same choices give the same look code, and different choices differ', (
 })
 
 test('names typed by people cannot break the order sheet', () => {
-  const html = orderSheetHtml({ name: '<script>x</script>', code: 'LK-1', date: 'today', before: 'data:image/jpeg;base64,AA', after: 'data:image/jpeg;base64,BB', sofaCm: 200, rows: [{ part: 'P1', fabric: '"><img src=x>', fabricCm: 20, design: 'a&b', designSize: '30 cm wide', thread: '#c9a24a' }] })
-  assert.ok(!html.includes('<script>x') && !html.includes('"><img'))
+  const html = orderSheetHtml({ name: '<script>x</script>', code: 'LK-1', date: 'today', before: 'data:image/jpeg;base64,AA', after: 'data:image/jpeg;base64,BB', sofaCm: 200, notes: '<b>x</b>', customer: '<i>', rows: [{ part: 'P1', fabric: '"><img src=x>', fabricCm: 20, design: 'a&b', designSize: '30 cm wide', thread: '#c9a24a' }] })
+  assert.ok(!html.includes('<script>x') && !html.includes('"><img') && !html.includes('<b>x</b>') && !html.includes('<i>'))
   assert.equal(esc("<'&\">"), '&lt;&#39;&amp;&quot;&gt;')
   assert.ok(html.includes('swatch 20 cm wide') && html.includes('sofa width 200 cm'))
 })

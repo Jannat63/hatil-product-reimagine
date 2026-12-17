@@ -32,3 +32,28 @@ test('the wand follows smooth shading but stops at a sharp edge', () => {
   wand({ width: 60, height: 10, channels: 3, data }, m, 2, 5, 20)
   assert.equal(bounds(m)?.maxX, 39)
 })
+
+import { fillHoles, invert, morph, smooth } from '../src/shared/masks.ts'
+
+test('grow, shrink, fill holes, smooth and invert behave', () => {
+  const m = emptyMask(30, 30)
+  brush(m, 15, 15, 15, 15, 5, false)
+  const before = bounds(m)?.area ?? 0
+  morph(m, 2, true)
+  assert.ok((bounds(m)?.area ?? 0) > before)
+  morph(m, 4, false)
+  assert.ok((bounds(m)?.area ?? 0) < before)
+
+  const ring = emptyMask(30, 30)
+  brush(ring, 15, 15, 15, 15, 9, false)
+  brush(ring, 15, 15, 15, 15, 4, true) // a hole in the middle
+  fillHoles(ring)
+  assert.equal(ring.data[15 * 30 + 15], 255)
+
+  const noisy = emptyMask(30, 30)
+  brush(noisy, 15, 15, 15, 15, 8, false)
+  noisy.data[15 * 30 + 15 + 8] = 0
+  smooth(noisy, 2)
+  invert(noisy)
+  assert.equal(noisy.data[0], 255)
+})

@@ -26,6 +26,7 @@ function AboutTab(): React.JSX.Element {
           <div><dt>Chromium</dt><dd>{d.chrome}</dd></div>
           <div><dt>Node.js</dt><dd>{d.node}</dd></div>
           <div><dt>Platform</dt><dd>{d.platform} ({d.arch})</dd></div>
+          <div><dt>Created by</dt><dd><a href={BRAND.creator.url} target="_blank" rel="noreferrer">{BRAND.creator.name}</a> · github.com/Jannat63</dd></div>
           <div><dt>Data folder</dt><dd className="mono">{d.dataDir}</dd></div>
         </dl>
       )}

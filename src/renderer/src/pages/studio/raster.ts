@@ -50,7 +50,7 @@ export function download(blob: Blob, name: string): void {
 }
 
 // Before and after side by side with a caption, ready to send to a customer.
-export function shareCanvas(before: Raster, after: Raster, lines: string[]): HTMLCanvasElement {
+export async function shareCanvas(before: Raster, after: Raster, lines: string[], logo = ''): Promise<HTMLCanvasElement> {
   const pad = 24
   const head = 40
   const foot = 36 + lines.length * 30
@@ -68,5 +68,14 @@ export function shareCanvas(before: Raster, after: Raster, lines: string[]): HTM
   ctx.fillText('After', before.width + pad * 2, 28)
   ctx.font = '22px system-ui, sans-serif'
   lines.forEach((l, i) => ctx.fillText(l, pad, head + before.height + 38 + i * 30))
+  if (logo) {
+    const img = new Image()
+    img.src = logo
+    await img.decode().catch(() => undefined)
+    if (img.naturalWidth) {
+      const k = Math.min(1, 140 / img.naturalHeight, 320 / img.naturalWidth)
+      ctx.drawImage(img, c.width - pad - img.naturalWidth * k, c.height - pad - img.naturalHeight * k, img.naturalWidth * k, img.naturalHeight * k)
+    }
+  }
   return c
 }

@@ -81,3 +81,92 @@ export function bounds(mask: Mask): Bounds | null {
       }
   return area === 0 ? null : { minX, maxX, minY, maxY, cx: sx / area, cy: sy / area, area }
 }
+
+// Spreads (grow) or pulls in (shrink) the outline by r pixels.
+export function morph(mask: Mask, r: number, grow: boolean): void {
+  const { width: w, height: h } = mask
+  const pass = (src: Uint8Array, dst: Uint8Array, horizontal: boolean): void => {
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let hit = grow ? 0 : 255
+        for (let d = -r; d <= r; d++) {
+          const xx = horizontal ? x + d : x
+          const yy = horizontal ? y : y + d
+          const v = xx < 0 || yy < 0 || xx >= w || yy >= h ? (grow ? 0 : 255) : src[yy * w + xx]
+          hit = grow ? Math.max(hit, v) : Math.min(hit, v)
+        }
+        dst[y * w + x] = hit
+      }
+  }
+  const tmp = new Uint8Array(w * h)
+  pass(mask.data, tmp, true)
+  pass(tmp, mask.data, false)
+}
+
+// Rounds off ragged edges.
+export function smooth(mask: Mask, r: number): void {
+  const { width: w, height: h } = mask
+  const tmp = new Float32Array(w * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let s = 0
+      let n = 0
+      for (let d = -r; d <= r; d++) {
+        const xx = x + d
+        if (xx >= 0 && xx < w) {
+          s += mask.data[y * w + xx]
+          n++
+        }
+      }
+      tmp[y * w + x] = s / n
+    }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let s = 0
+      let n = 0
+      for (let d = -r; d <= r; d++) {
+        const yy = y + d
+        if (yy >= 0 && yy < h) {
+          s += tmp[yy * w + x]
+          n++
+        }
+      }
+      mask.data[y * w + x] = s / n >= 128 ? 255 : 0
+    }
+}
+
+// Fills gaps that are completely surrounded by the outline.
+export function fillHoles(mask: Mask): void {
+  const { width: w, height: h } = mask
+  const outside = new Uint8Array(w * h)
+  const stack: number[] = []
+  const push = (x: number, y: number): void => {
+    const i = y * w + x
+    if (x >= 0 && y >= 0 && x < w && y < h && !outside[i] && !mask.data[i]) {
+      outside[i] = 1
+      stack.push(i)
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    push(x, 0)
+    push(x, h - 1)
+  }
+  for (let y = 0; y < h; y++) {
+    push(0, y)
+    push(w - 1, y)
+  }
+  while (stack.length) {
+    const i = stack.pop() as number
+    const x = i % w
+    const y = (i - x) / w
+    push(x + 1, y)
+    push(x - 1, y)
+    push(x, y + 1)
+    push(x, y - 1)
+  }
+  for (let i = 0; i < w * h; i++) if (!outside[i]) mask.data[i] = 255
+}
+
+export function invert(mask: Mask): void {
+  for (let i = 0; i < mask.data.length; i++) mask.data[i] = mask.data[i] ? 0 : 255
+}

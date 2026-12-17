@@ -1,10 +1,14 @@
 {
   "name": "reweave",
   "productName": "Reweave",
-  "version": "0.0.1",
+  "version": "0.5.0",
   "description": "Windows desktop app that replaces the fabric on existing product photos.",
+  "author": {
+    "name": "Ahsan Jannat",
+    "url": "https://github.com/Jannat63"
+  },
+  "homepage": "https://github.com/Jannat63/hatil-product-reimagine",
   "private": true,
-  "author": "Reweave",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -40,5 +44,10 @@
     "sharp": "0.35.6",
     "yauzl": "2.10.0",
     "yazl": "3.3.1"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }

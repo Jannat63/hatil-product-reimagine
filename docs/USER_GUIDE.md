@@ -73,6 +73,10 @@ Open **Parts** in the left menu. It works on this PC with no model and no intern
 5. **Show result** previews the picture. Tick **Compare with original** to slide between before and after.
 6. **Save picture**, **Share picture** (before and after with the look code) or **Order sheet** (a page you can print or save as PDF, for the factory).
 
+**Outlining tips:** zoom with the slider, press W, B or E for wand, brush or eraser, and [ or ] to change the brush size. Hold Shift while clicking with the wand to take an area away. **Grow**, **Shrink**, **Smooth edges**, **Fill holes** and **Invert** tidy an outline. Ctrl+Z undoes.
+
+**Matching the photo:** for each fabric you can change fold strength, brightness and warmth, and tick *Hide seams* if copies of the swatch show lines. Designs can be flipped. Under *Shop and order details* you can add your contact line, logo, customer, delivery date and notes; they appear on the share picture and order sheet.
+
 To make the same look on another angle, use *Another photo of this product*: fabrics and designs carry over and you outline the parts again.
 
 ## Free cloud pictures (Cloudflare)
